@@ -1,0 +1,30 @@
+name: rer-sire
+
+services:
+  db:
+    image: postgres:16
+    container_name: rer-sire-pg
+    environment:
+      POSTGRES_PASSWORD: ${PG_SUPERUSUARIO_CLAVE:-rer_super_dev}
+      RER_MIGRACION_CLAVE: ${RER_MIGRACION_CLAVE:-rer_migracion_dev}
+      RER_APP_CLAVE: ${RER_APP_CLAVE:-rer_app_dev}
+    ports:
+      - "127.0.0.1:5440:5432"
+    volumes:
+      - rer_sire_datos:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  correo:
+    image: axllent/mailpit:latest
+    container_name: rer-sire-correo
+    ports:
+      - "127.0.0.1:8030:8025"
+      - "127.0.0.1:1030:1025"
+
+volumes:
+  rer_sire_datos:

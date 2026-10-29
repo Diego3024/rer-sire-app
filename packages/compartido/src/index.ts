@@ -1,0 +1,5 @@
+export * from './permisos';
+export * from './ruc';
+export * from './periodo';
+export * from './contrasena';
+export * from './esquemas';
