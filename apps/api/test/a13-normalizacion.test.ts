@@ -67,11 +67,12 @@ describe('compras normalizadas', () => {
     expect(ficha.body).toMatchObject({ tipoNombre: 'Nota de crédito', referencia: { serie: 'F001', numero: '120' }, lote: { origen: 'ARCHIVO', archivo: 'propuesta.csv' } });
     expect(ficha.body.datosOrigen['CAR SUNAT']).toBe('C2');
     const lista = await s.con('get', `${base}/comprobantes?registro=COMPRA`);
-    expect(lista.body.filas.map((f: { tipoNombre: string }) => f.tipoNombre).sort()).toEqual(['Factura', 'N. crédito']);
+    expect(lista.body.filas.map((f: { tipoNombre: string }) => f.tipoNombre).sort()).toEqual(['Factura', 'Nota de crédito']);
+    expect(lista.body.totales).toEqual({ cantidad: 2, importes: expect.objectContaining({ 'BI Gravado DG': 900, 'IGV / IPM DG': 162, 'BI Gravado DGNG': 100, 'Total CP': 1180 }) });
   });
 
   it('F10-01, F10-02 y F10-03: courier, DUA y factura en dólares en soles con el tipo de cambio de SIRE', async () => {
-    const { consulta } = await cargar('COMPRA', (ruc) => [
+    const { consulta, s, base } = await cargar('COMPRA', (ruc) => [
       compra(ruc, { 'CAR SUNAT': 'C1', 'Tipo CP/Doc.': '53', 'Serie del CDP': '235', Año: '2026', 'Nro CP o Doc. Nro Inicial (Rango)': '11111111', 'Tipo Doc Identidad': '0', 'Nro Doc Identidad': '0',
         'Valor Adq. NG': '404.63', 'Total CP': '404.63', Moneda: 'USD', 'Tipo de Cambio': '3.408' }),
       compra(ruc, { 'CAR SUNAT': 'C2', 'Tipo CP/Doc.': '50', 'Serie del CDP': '118', Año: '2026', 'Nro CP o Doc. Nro Inicial (Rango)': '22222', 'Nro Doc Identidad': proveedor,
@@ -85,6 +86,24 @@ describe('compras normalizadas', () => {
     expect([dua.base_dg, dua.igv_dg, dua.total, dua.es_importacion]).toEqual(['3400.00', '612.00', '4012.00', true]);
     const factura = await consulta('F002', '33');
     expect([factura.base_dg, factura.igv_dg, factura.total, factura.importe_original, factura.es_importacion]).toEqual(['937.50', '168.75', '1106.25', '295.00', false]);
+
+    // Vista resumida: las celdas muestran lo que trae SIRE (en dólares) y la fila de totales suma en soles.
+    const lista = await s.con('get', `${base}/comprobantes?registro=COMPRA`);
+    expect(lista.body.columnas.map((c: { nombre: string }) => c.nombre)).toEqual([
+      'RUC', 'Apellidos y Nombres o Razón social', 'Fecha de emisión', 'Fecha Vcto/Pago', 'BI Gravado DG', 'IGV / IPM DG',
+      'BI Gravado DGNG', 'IGV / IPM DGNG', 'BI Gravado DNG', 'IGV / IPM DNG', 'Valor Adq. NG', 'ISC', 'ICBPER', 'Otros Trib/Cargos', 'Total CP', 'Moneda',
+    ]);
+    const filaCourier = lista.body.filas.find((f: { tipo: string }) => f.tipo === '53');
+    expect(filaCourier.sire).toMatchObject({ 'Valor Adq. NG': '404.63', 'Total CP': '404.63', Moneda: 'USD' });
+    expect(filaCourier.origen).toBe('ARCHIVO');
+    expect(lista.body.totales.importes).toMatchObject({ 'BI Gravado DG': 4337.5, 'IGV / IPM DG': 780.75, 'Valor Adq. NG': 1378.98, 'Total CP': 6497.23 });
+
+    // «Todos» no suma los excluidos; la pestaña de excluidos sí los suma, como dato informativo.
+    await sql(`UPDATE comprobante SET estado_revision = 'EXCLUIDA', motivo_exclusion = 'Prueba' WHERE id = $1`, [courier.id]);
+    const sinExcluidos = await s.con('get', `${base}/comprobantes?registro=COMPRA`);
+    expect([sinExcluidos.body.totalFilas, sinExcluidos.body.totales.cantidad, sinExcluidos.body.totales.importes['Total CP']]).toEqual([3, 2, 5118.25]);
+    const excluidos = await s.con('get', `${base}/comprobantes?registro=COMPRA&estado=EXCLUIDA`);
+    expect(excluidos.body.totales).toEqual({ cantidad: 1, importes: expect.objectContaining({ 'Total CP': 1378.98 }) });
   });
 
   it('marca el RUC de proveedor con dígito verificador inválido para que la regla lo alerte', async () => {

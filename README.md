@@ -118,4 +118,8 @@ apps/web/        React + Vite: ingreso, empresas, ficha de empresa, usuarios, bi
 - Normalización RER (A13): los importes se guardan desglosados (compras por destino DG, DGNG y DNG; ventas en
   gravada neta de descuentos, exportación, exonerado e inafecto). Las notas de crédito quedan en negativo y se
   enlazan con el comprobante que modifican. Se marcan el IGV de 10 % y el RUC con dígito verificador inválido.
-  La lista muestra solo los campos del flujo RER (RF-08); la fila completa de SIRE está en la ficha.
+  La fila completa de SIRE está en la ficha.
+- Compras y ventas se ven con la vista resumida de SISCONT: tipo de documento, documento y tercero fijos a la
+  izquierda; RUC y razón social del contribuyente, fechas y el tramo tributario con Moneda (BI Gravado DG a Total CP
+  en compras, BI Gravada a Total CP en ventas), que se muestra siempre aunque esté en cero. Los importes van como los
+  trae SIRE y la fila de totales suma ese tramo en soles, sin los excluidos (`packages/compartido/src/vista-sire.ts`).

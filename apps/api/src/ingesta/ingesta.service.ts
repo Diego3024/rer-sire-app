@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { ErrorArchivoSire, leerArchivoSire, NOMBRE_REGISTRO, nombrePeriodo, type LecturaSire, type Registro } from '@rer/compartido';
+import { COLUMNAS_RESUMIDAS, columnasTotalizables, ErrorArchivoSire, leerArchivoSire, NOMBRE_REGISTRO, nombrePeriodo, type LecturaSire, type Registro } from '@rer/compartido';
 import { createHash } from 'node:crypto';
 import { PoolClient } from 'pg';
 import { BitacoraService } from '../comun/bitacora.service';
@@ -233,6 +233,10 @@ export class IngestaService {
     });
   }
 
+  /**
+   * Lista con la vista resumida (la de SISCONT): las columnas de SIRE tal como vienen y una fila de totales
+   * en soles de todo el filtro, no solo de la página. «Todos» no suma los excluidos.
+   */
   comprobantes(ctx: Contexto, clienteId: string, anioMes: string, f: { registro: Registro; estado?: string; pagina: number; porPagina: number }) {
     return this.db.transaccion(ctx, async (db) => {
       const filtro = `c.cliente_id = $1 AND p.anio_mes = $2 AND c.registro = $3`;
@@ -243,23 +247,46 @@ export class IngestaService {
         [clienteId, anioMes, f.registro],
       );
       const { rows } = await db.query(
-        `SELECT c.id, c.car, c.tipo_comprobante AS tipo, coalesce(t.abreviatura, c.tipo_comprobante) AS "tipoNombre", c.serie, c.numero, to_char(c.fecha_emision, 'YYYY-MM-DD') AS "fechaEmision",
-                c.ruc_contraparte AS "rucContraparte", c.razon_social_contraparte AS "razonSocial", c.moneda,
-                c.tipo_cambio::float AS "tipoCambio", c.importe_original::float AS "importeOriginal", c.base_gravada::float AS base,
-                c.igv::float AS igv, c.no_gravado::float AS "noGravado", c.total::float AS total, c.es_importacion AS "esImportacion",
+        `SELECT c.id, c.tipo_comprobante AS tipo, t.nombre AS "tipoNombre", c.serie, c.numero,
+                c.tipo_doc_contraparte AS "tipoDoc", c.ruc_contraparte AS "nroDoc", c.razon_social_contraparte AS "razonSocial",
                 c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", c.tasa_igv::float AS "tasaIgv",
-                c.ruc_contraparte_valido AS "rucValido", count(*) OVER ()::int AS "totalFilas"
+                c.ruc_contraparte_valido AS "rucValido", l.origen, c.datos_origen AS "datosOrigen", count(*) OVER ()::int AS "totalFilas"
            FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
+           JOIN lote_ingesta l ON l.id = c.lote_id
            LEFT JOIN tipo_comprobante t ON t.codigo = c.tipo_comprobante
           WHERE ${filtro} AND ($4::text IS NULL OR c.estado_revision = $4)
           ORDER BY c.fecha_emision, c.serie, c.numero
           LIMIT $5 OFFSET $6`,
         [clienteId, anioMes, f.registro, f.estado ?? null, f.porPagina, (f.pagina - 1) * f.porPagina],
       );
+
+      // Cada importe se pasa a soles con el tipo de cambio de SIRE; las notas de crédito informadas en positivo restan.
+      const importe = (n: number) => `coalesce(nullif(replace(c.datos_origen ->> $${n}, ',', ''), '')::numeric, 0)`;
+      const sumables = columnasTotalizables(f.registro);
+      const claves = [...sumables.map((c) => c.clave), 'Total CP'];
+      const signo = `CASE WHEN c.total < 0 AND ${importe(claves.length + 4)} > 0 THEN -1 ELSE 1 END`;
+      const totales = await db.query(
+        `SELECT count(*)::int AS cantidad,
+                ${sumables.map((_, i) => `coalesce(sum(${signo} * round(${importe(i + 5)} * CASE WHEN c.moneda = 'PEN' THEN 1 ELSE c.tipo_cambio END, 2)), 0)::float AS c${i}`).join(',\n                ')}
+           FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
+          WHERE ${filtro} AND (CASE WHEN $4::text IS NULL THEN c.estado_revision <> 'EXCLUIDA' ELSE c.estado_revision = $4 END)`,
+        [clienteId, anioMes, f.registro, f.estado ?? null, ...claves],
+      );
+      const fila = totales.rows[0];
+
+      const columnas = COLUMNAS_RESUMIDAS[f.registro];
       return {
         resumen: resumen.rows,
+        columnas,
         totalFilas: rows[0]?.totalFilas ?? 0,
-        filas: rows.map(({ totalFilas: _t, ...r }) => r),
+        filas: rows.map(({ totalFilas: _t, datosOrigen, ...r }) => ({
+          ...r,
+          sire: Object.fromEntries(columnas.map((c) => [c.clave, (datosOrigen as Record<string, string>)[c.clave] ?? ''])),
+        })),
+        totales: {
+          cantidad: fila.cantidad,
+          importes: Object.fromEntries(sumables.map((c, i) => [c.clave, fila[`c${i}`]])),
+        },
       };
     });
   }

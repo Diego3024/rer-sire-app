@@ -175,3 +175,20 @@ details summary { cursor: pointer; color: var(--primario); margin-top: 14px; }
 a.boton { text-decoration: none; display: inline-block; }
 @media (max-width: 820px) { .cifras { grid-template-columns: repeat(2, 1fr); } }
 .fila-clic { cursor: pointer; }
+
+/* Vista resumida de compras y ventas (la de SISCONT): tipo, documento y tercero quedan fijos al desplazar. */
+.tabla-contenedor:has(.tabla-sire) { max-height: 70vh; overflow: auto; }
+.tabla-sire { width: auto; min-width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.86rem; }
+.tabla-sire th, .tabla-sire td { padding: 7px 10px; }
+.tabla-sire thead th { position: sticky; top: 0; z-index: 2; text-transform: none; letter-spacing: 0; font-size: 0.76rem; }
+.tabla-sire .fija { position: sticky; z-index: 1; background: var(--superficie); }
+.tabla-sire thead .fija { z-index: 3; background: #f8f9fb; }
+.tabla-sire tbody tr:hover td { background: #f3f6fa; }
+.tabla-sire .fija-n { left: 0; width: 44px; min-width: 44px; }
+.tabla-sire .fija-tipo { left: 44px; width: 150px; min-width: 150px; max-width: 150px; }
+.tabla-sire .fija-doc { left: 194px; width: 110px; min-width: 110px; }
+.tabla-sire .fija-tercero { left: 304px; width: 240px; min-width: 240px; max-width: 240px; border-right: 1px solid var(--borde); }
+.tabla-sire tfoot td { position: sticky; bottom: 0; background: #f8f9fb; font-weight: 600; border-top: 1px solid var(--borde); }
+.tabla-sire tfoot .fija-pie { left: 0; z-index: 2; border-right: 1px solid var(--borde); }
+.tabla-sire .bloque { display: block; }
+.tabla-sire .recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

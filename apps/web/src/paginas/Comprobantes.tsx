@@ -1,4 +1,4 @@
-import { NOMBRE_REGISTRO, nombrePeriodo, type Registro } from '@rer/compartido';
+import { NOMBRE_REGISTRO, nombrePeriodo, type ColumnaSire, type Registro } from '@rer/compartido';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api } from '../api';
@@ -213,33 +213,49 @@ function Previa({ base, lote, onCerrar, onListo }: { base: string; lote: Lote; o
 interface Fila {
   id: string;
   tipo: string;
-  tipoNombre: string;
-  tasaIgv: number;
-  rucValido: boolean | null;
+  tipoNombre: string | null;
   serie: string;
   numero: string;
-  fechaEmision: string;
-  rucContraparte: string;
+  tipoDoc: string;
+  nroDoc: string;
   razonSocial: string | null;
-  moneda: string;
-  tipoCambio: number;
-  importeOriginal: number | null;
-  base: number;
-  igv: number;
-  noGravado: number;
-  total: number;
+  rucValido: boolean | null;
+  tasaIgv: number;
   estado: string;
   motivoExclusion: string | null;
+  origen: 'ARCHIVO' | 'API';
+  sire: Record<string, string>;
 }
 
-/** Lista paginada de los comprobantes del mes (la revisión y las decisiones llegan en A15 y A16). */
+interface Lista {
+  totalFilas: number;
+  filas: Fila[];
+  resumen: ResumenEstado[];
+  columnas: ColumnaSire[];
+  totales: { cantidad: number; importes: Record<string, number> };
+}
+
+const ORIGEN: Record<Fila['origen'], string> = { ARCHIVO: 'Archivo de SIRE', API: 'API de SIRE' };
+const sinDocumento = (nro: string) => ['0', '-', ''].includes(nro ?? '');
+
+function etiquetaTotales(estado: string, cantidad: number) {
+  const n = `${cantidad} ${cantidad === 1 ? 'comprobante' : 'comprobantes'}`;
+  if (estado === '') return `Total en soles · ${n}, sin excluidos`;
+  if (estado === 'EXCLUIDA') return `Total en soles · ${n} (informativo, no se declara)`;
+  return `Total en soles · ${n}`;
+}
+
+/**
+ * Lista de los comprobantes del mes con la vista resumida de SISCONT: tipo, documento y tercero fijos a la
+ * izquierda, las columnas de SIRE tal como vienen y el tramo tributario siempre visible, con su fila de totales.
+ */
 export function ListaComprobantes() {
   const { id, registro: ruta } = useParams();
   const registro: Registro = ruta === 'ventas' ? 'VENTA' : 'COMPRA';
   const { periodo } = useSesion();
   const [estado, setEstado] = useState('');
   const [pagina, setPagina] = useState(1);
-  const [datos, setDatos] = useState<{ totalFilas: number; filas: Fila[]; resumen: ResumenEstado[] } | null>(null);
+  const [datos, setDatos] = useState<Lista | null>(null);
   const [detalle, setDetalle] = useState<string | null>(null);
   const POR_PAGINA = 50;
 
@@ -247,17 +263,20 @@ export function ListaComprobantes() {
     setDatos(null);
     const q = new URLSearchParams({ registro, pagina: String(pagina), porPagina: String(POR_PAGINA) });
     if (estado) q.set('estado', estado);
-    api<typeof datos>('GET', `/empresas/${id}/periodos/${periodo}/comprobantes?${q}`).then(setDatos).catch(() => setDatos({ totalFilas: 0, filas: [], resumen: [] }));
+    api<Lista>('GET', `/empresas/${id}/periodos/${periodo}/comprobantes?${q}`)
+      .then(setDatos)
+      .catch(() => setDatos({ totalFilas: 0, filas: [], resumen: [], columnas: [], totales: { cantidad: 0, importes: {} } }));
   }, [id, periodo, registro, estado, pagina]);
 
   const paginas = datos ? Math.max(1, Math.ceil(datos.totalFilas / POR_PAGINA)) : 1;
+  const tercero = registro === 'COMPRA' ? 'Proveedor' : 'Cliente';
   return (
     <>
       <Link to={`/empresas/${id}`} className="enlace">← Ficha de la empresa</Link>
       <div className="encabezado">
         <div>
           <h1>{NOMBRE_REGISTRO[registro]} · {nombrePeriodo(periodo)}</h1>
-          <p className="texto-suave">Importes en soles; los de otra moneda se convirtieron con el tipo de cambio de SIRE.</p>
+          <p className="texto-suave">Vista resumida. Los importes van como los trae SIRE; los totales están en soles, con el tipo de cambio de SIRE.</p>
         </div>
       </div>
       <div className="filtros">
@@ -272,26 +291,49 @@ export function ListaComprobantes() {
       {!datos ? <Cargando /> : datos.filas.length === 0 ? <p className="vacio">No hay comprobantes con ese filtro.</p> : (
         <>
           <div className="tabla-contenedor">
-            <table className="tabla">
+            <table className="tabla tabla-sire">
               <thead>
-                <tr><th>Fecha</th><th>Tipo</th><th>Serie-número</th><th>{registro === 'COMPRA' ? 'Proveedor' : 'Cliente'}</th><th className="num">Base</th><th className="num">IGV</th><th className="num">No gravado</th><th className="num">Total</th><th>Estado</th></tr>
+                <tr>
+                  <th className="fija fija-n">#</th>
+                  <th className="fija fija-tipo">Tipo de documento</th>
+                  <th className="fija fija-doc">Documento</th>
+                  <th className="fija fija-tercero">{tercero}</th>
+                  <th>Estado</th>
+                  <th>Origen</th>
+                  {datos.columnas.map((c) => <th key={c.clave} className={c.importe ? 'num' : undefined}>{c.nombre}</th>)}
+                </tr>
               </thead>
               <tbody>
-                {datos.filas.map((f) => (
+                {datos.filas.map((f, i) => (
                   <tr key={f.id} className="fila-clic" onClick={() => setDetalle(f.id)}>
-                    <td className="nowrap">{fecha(f.fechaEmision)}</td>
-                    <td>{f.tipoNombre}{f.tasaIgv === 10 && <span className="etiqueta-yo" title="IGV reducido de 10 %">IGV 10 %</span>}</td>
-                    <td className="mono nowrap">{f.serie}-{f.numero}</td>
-                    <td>{f.razonSocial ?? '—'}{!['0', '-', ''].includes(f.rucContraparte ?? '') && <><br /><small className="texto-suave mono">{f.rucContraparte}</small></>}
-                      {f.rucValido === false && <small className="texto-alerta"> · RUC no válido</small>}</td>
-                    <td className="num">{soles(f.base)}</td>
-                    <td className="num">{soles(f.igv)}</td>
-                    <td className="num">{soles(f.noGravado)}</td>
-                    <td className="num">{soles(f.total)}{f.moneda !== 'PEN' && <><br /><small className="texto-suave">{f.moneda} {soles(f.importeOriginal)} × {f.tipoCambio}</small></>}</td>
+                    <td className="fija fija-n num texto-suave">{(pagina - 1) * POR_PAGINA + i + 1}</td>
+                    <td className="fija fija-tipo">
+                      <strong className="mono">{f.tipo}</strong>{f.tasaIgv === 10 && <span className="etiqueta-yo" title="IGV reducido de 10 %">IGV 10 %</span>}
+                      {f.tipoNombre && <small className="texto-suave bloque" title={f.tipoNombre}>{f.tipoNombre}</small>}
+                    </td>
+                    <td className="fija fija-doc mono"><span className="bloque">{f.serie}</span><span className="bloque">{f.numero}</span></td>
+                    <td className="fija fija-tercero">
+                      {!sinDocumento(f.nroDoc) && <span className="bloque mono">{f.nroDoc}{f.rucValido === false && <small className="texto-alerta"> · RUC no válido</small>}</span>}
+                      <span className="bloque recorte" title={f.razonSocial ?? undefined}>{f.razonSocial || 'Sin identificar'}</span>
+                    </td>
                     <td><Insignia estado={COLOR_REVISION[f.estado]} texto={ESTADO_REVISION[f.estado]} />{f.motivoExclusion && <div className="motivo">{f.motivoExclusion}</div>}</td>
+                    <td className="nowrap">{ORIGEN[f.origen]}</td>
+                    {datos.columnas.map((c) => (
+                      <td key={c.clave} className={c.importe ? 'num' : 'nowrap'}>{c.importe ? soles(Number(f.sire[c.clave] || 0)) : f.sire[c.clave]}</td>
+                    ))}
                   </tr>
                 ))}
               </tbody>
+              <tfoot>
+                <tr>
+                  <td colSpan={4} className="fija fija-pie">{etiquetaTotales(estado, datos.totales.cantidad)}</td>
+                  <td />
+                  <td />
+                  {datos.columnas.map((c) => (
+                    <td key={c.clave} className="num">{c.clave in datos.totales.importes ? soles(datos.totales.importes[c.clave]) : ''}</td>
+                  ))}
+                </tr>
+              </tfoot>
             </table>
           </div>
           {detalle && <FichaComprobante ruta={`/empresas/${id}/periodos/${periodo}/comprobantes/${detalle}`} onCerrar={() => setDetalle(null)} />}

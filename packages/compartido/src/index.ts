@@ -4,3 +4,4 @@ export * from './periodo';
 export * from './contrasena';
 export * from './esquemas';
 export * from './sire';
+export * from './vista-sire';
