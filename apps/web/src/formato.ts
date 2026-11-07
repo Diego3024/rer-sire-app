@@ -57,4 +57,11 @@ export const EVENTOS: Record<string, string> = {
   CREDENCIAL_ELIMINADA: 'Se eliminaron las credenciales SIRE',
   PERIODO_CREADO: 'Abrió el mes',
   PERIODO_ESTADO_CAMBIADO: 'Cambió el estado del mes',
+  LOTE_CARGADO: 'Cargó comprobantes',
+  LOTE_RECHAZADO: 'Archivo rechazado',
+  LOTE_DESCARTADO: 'Canceló una carga',
+  DESCARGA_SIRE_SOLICITADA: 'Pidió la descarga a SIRE',
+  DESCARGA_SIRE_RECIBIDA: 'Recibió el archivo de SIRE',
+  DESCARGA_SIRE_FALLIDA: 'La descarga de SIRE falló',
+  USO_CREDENCIAL: 'Se usaron las credenciales SIRE',
 };

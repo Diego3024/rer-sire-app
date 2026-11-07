@@ -1,0 +1,301 @@
+import { NOMBRE_REGISTRO, nombrePeriodo, type Registro } from '@rer/compartido';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams } from 'react-router-dom';
+import { api } from '../api';
+import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
+import { fecha, fechaHora } from '../formato';
+import { useSesion } from '../sesion';
+
+const ESTADO_REVISION: Record<string, string> = { POR_REVISAR: 'Por revisar', CONTABILIZADA: 'Contabilizada', EXCLUIDA: 'Excluida' };
+const COLOR_REVISION: Record<string, string> = { POR_REVISAR: 'PROCESADO_CON_OBSERVACIONES', CONTABILIZADA: 'VALIDADO', EXCLUIDA: 'INACTIVO' };
+const soles = (n: number | null | undefined) => (n ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+interface ResumenEstado {
+  estado: string;
+  cantidad: number;
+  base: number;
+  igv: number;
+  noGravado: number;
+  total: number;
+}
+
+export interface Lote {
+  loteId: string;
+  registro: Registro;
+  origen: 'API' | 'ARCHIVO';
+  estado: string;
+  nombreArchivo: string | null;
+  filasLeidas: number | null;
+  filasRechazadas: number | null;
+  nuevos: number | null;
+  seMantienen: number | null;
+  excluidosSire: number | null;
+  errores: Array<{ fila: number; mensaje: string }>;
+  mensaje: string | null;
+  archivoRepetido: { fechaHora: string; usuario: string } | null;
+  totales: { base: number; igv: number; total: number } | null;
+}
+
+/** A11 y A12 en la ficha de la empresa: obtener y ver los comprobantes del mes elegido. */
+export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial }: { clienteId: string; anioMes: string; editable: boolean; conCredencial: boolean }) {
+  const { puede } = useSesion();
+  const base = `/empresas/${clienteId}/periodos/${anioMes}`;
+  const [resumen, setResumen] = useState<Record<Registro, ResumenEstado[]> | null>(null);
+  const [importar, setImportar] = useState<Registro | null>(null);
+  const [previa, setPrevia] = useState<Lote | null>(null);
+  const [descarga, setDescarga] = useState<{ registro: Registro; lote: Lote | null; error: string | null } | null>(null);
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  const reloj = useRef<number>();
+
+  const cargar = useCallback(async () => {
+    const [c, v] = await Promise.all((['COMPRA', 'VENTA'] as const).map((r) => api<{ resumen: ResumenEstado[] }>('GET', `${base}/comprobantes?registro=${r}&porPagina=1`)));
+    setResumen({ COMPRA: c.resumen, VENTA: v.resumen });
+  }, [base]);
+
+  useEffect(() => {
+    void cargar();
+    return () => window.clearTimeout(reloj.current);
+  }, [cargar]);
+
+  // A12: se consulta el lote cada 2 s hasta que el worker trae el archivo o falla.
+  const seguir = (registro: Registro, loteId: string) => {
+    window.clearTimeout(reloj.current);
+    reloj.current = window.setTimeout(async () => {
+      try {
+        const l = await api<Lote>('GET', `${base}/importaciones/${loteId}`);
+        if (l.estado === 'PREVIA') {
+          setDescarga(null);
+          setPrevia(l);
+        } else if (l.estado === 'FALLIDO') {
+          setDescarga({ registro, lote: l, error: l.mensaje });
+        } else {
+          setDescarga({ registro, lote: l, error: null });
+          seguir(registro, loteId);
+        }
+      } catch (e) {
+        setDescarga({ registro, lote: null, error: (e as Error).message });
+      }
+    }, 2000);
+  };
+
+  const pedirDescarga = async (registro: Registro) => {
+    setMensaje(null);
+    setDescarga({ registro, lote: null, error: null });
+    try {
+      const { loteId } = await api<{ loteId: string }>('POST', `${base}/descargas-sire`, { registro });
+      seguir(registro, loteId);
+    } catch (e) {
+      setDescarga({ registro, lote: null, error: (e as Error).message });
+    }
+  };
+
+  const terminar = (texto?: string) => {
+    setPrevia(null);
+    setImportar(null);
+    if (texto) setMensaje(texto);
+    void cargar();
+  };
+
+  return (
+    <section className="tarjeta tarjeta-ancha">
+      <h2>Comprobantes de {nombrePeriodo(anioMes)}</h2>
+      {mensaje && <Aviso tipo="exito">{mensaje}</Aviso>}
+      {!editable && <p className="texto-suave">El mes ya fue enviado a revisión o validado: no se pueden cargar comprobantes.</p>}
+      {!resumen ? <Cargando /> : (
+        <div className="registros">
+          {(['COMPRA', 'VENTA'] as const).map((r) => {
+            const filas = resumen[r];
+            const total = filas.reduce((s, f) => s + f.cantidad, 0);
+            return (
+              <div key={r} className="registro">
+                <h3>{NOMBRE_REGISTRO[r]}</h3>
+                {total === 0 ? <p className="texto-suave">Todavía no hay comprobantes.</p> : (
+                  <ul className="conteos">
+                    {filas.map((f) => (
+                      <li key={f.estado}><Insignia estado={COLOR_REVISION[f.estado]} texto={ESTADO_REVISION[f.estado]} /> {f.cantidad} · S/ {soles(f.total)}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="botones">
+                  {editable && puede('datos.obtener') && (
+                    <>
+                      <button type="button" className="boton" disabled={!conCredencial || descarga?.registro === r && !descarga.error}
+                        title={conCredencial ? undefined : 'La empresa no tiene credenciales SIRE'} onClick={() => pedirDescarga(r)}>Descargar de SIRE</button>
+                      <button type="button" className="boton boton-secundario" onClick={() => setImportar(r)}>Importar archivo</button>
+                    </>
+                  )}
+                  {total > 0 && <Link className="boton boton-secundario" to={`/empresas/${clienteId}/comprobantes/${r === 'COMPRA' ? 'compras' : 'ventas'}`}>Ver comprobantes</Link>}
+                </div>
+                {descarga?.registro === r && (
+                  descarga.error
+                    ? <Aviso tipo="error">{descarga.error} <button type="button" className="enlace" onClick={() => { setDescarga(null); setImportar(r); }}>Importar el archivo</button></Aviso>
+                    : <Aviso tipo="info">{descarga.lote?.mensaje ?? 'Pidiendo el archivo a SUNAT…'}</Aviso>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+      {importar && <ImportarArchivo base={base} registro={importar} onCerrar={() => setImportar(null)} onPrevia={(l) => { setImportar(null); setPrevia(l); }} />}
+      {previa && <Previa base={base} lote={previa} onCerrar={() => terminar()} onListo={terminar} />}
+    </section>
+  );
+}
+
+function ImportarArchivo({ base, registro, onCerrar, onPrevia }: { base: string; registro: Registro; onCerrar: () => void; onPrevia: (l: Lote) => void }) {
+  const [archivo, setArchivo] = useState<File | null>(null);
+  const { enviando, error, enviar } = useEnvio();
+  return (
+    <Modal titulo={`Importar ${NOMBRE_REGISTRO[registro].toLowerCase()}`} onCerrar={onCerrar}>
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        if (!archivo) return;
+        const datos = new FormData();
+        datos.append('registro', registro);
+        datos.append('archivo', archivo);
+        const r = await enviar(() => api<Lote>('POST', `${base}/importaciones`, datos));
+        if (r) onPrevia(r);
+      }}>
+        <p className="texto-suave">Usa el archivo de la propuesta que se descarga en SUNAT (SIRE): .txt, .csv o .zip, hasta 10 MB. Antes de cambiar algo verás un resumen.</p>
+        {error && <Aviso tipo="error">{error.message}</Aviso>}
+        <Campo etiqueta="Archivo">
+          <input type="file" accept=".txt,.csv,.zip" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} required />
+        </Campo>
+        <div className="acciones-modal">
+          <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
+          <button className="boton" disabled={enviando || !archivo}>{enviando ? 'Leyendo…' : 'Ver resumen'}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function Previa({ base, lote, onCerrar, onListo }: { base: string; lote: Lote; onCerrar: () => void; onListo: (texto?: string) => void }) {
+  const { enviando, error, enviar } = useEnvio();
+  const cancelar = async () => {
+    await enviar(() => api('POST', `${base}/importaciones/${lote.loteId}/descarte`));
+    onListo('Carga cancelada. No cambió ningún comprobante.');
+  };
+  return (
+    <Modal titulo={`Resumen antes de aplicar · ${NOMBRE_REGISTRO[lote.registro]}`} onCerrar={onCerrar} ancho={720}>
+      <p className="texto-suave">{lote.origen === 'API' ? 'Descargado de SIRE' : `Archivo ${lote.nombreArchivo}`} · {lote.filasLeidas} filas leídas</p>
+      {lote.archivoRepetido && (
+        <Aviso tipo="atencion">Este mismo archivo ya se cargó el {fechaHora(lote.archivoRepetido.fechaHora)} por {lote.archivoRepetido.usuario}. ¿Quieres aplicarlo otra vez?</Aviso>
+      )}
+      {error && <Aviso tipo="error">{error.message}</Aviso>}
+      <div className="cifras">
+        <div><strong>{lote.nuevos}</strong><span>nuevos</span><small>{lote.registro === 'COMPRA' ? 'llegan «Por revisar»' : 'llegan «Contabilizada»'}</small></div>
+        <div><strong>{lote.seMantienen}</strong><span>se mantienen</span><small>conservan su estado</small></div>
+        <div><strong>{lote.excluidosSire}</strong><span>ya no están en SIRE</span><small>pasan a «Excluido en SIRE»</small></div>
+        <div><strong>{lote.filasRechazadas}</strong><span>filas con error</span><small>no se cargan</small></div>
+      </div>
+      {lote.totales && <p>Total del archivo: base S/ {soles(lote.totales.base)} · IGV S/ {soles(lote.totales.igv)} · total S/ {soles(lote.totales.total)}</p>}
+      {lote.errores.length > 0 && (
+        <details open>
+          <summary>Reporte de errores ({lote.filasRechazadas})</summary>
+          <table className="tabla tabla-compacta">
+            <thead><tr><th>Fila</th><th>Motivo</th></tr></thead>
+            <tbody>{lote.errores.map((e) => <tr key={e.fila}><td>{e.fila}</td><td>{e.mensaje}</td></tr>)}</tbody>
+          </table>
+        </details>
+      )}
+      <div className="acciones-modal">
+        <button type="button" className="boton boton-secundario" disabled={enviando} onClick={cancelar}>Cancelar carga</button>
+        <button type="button" className="boton" disabled={enviando} onClick={async () => {
+          const r = await enviar(() => api<Lote>('POST', `${base}/importaciones/${lote.loteId}/aplicacion`));
+          if (r) onListo(`Listo: ${r.nuevos} nuevos, ${r.seMantienen} se mantienen y ${r.excluidosSire} pasaron a «Excluido en SIRE».`);
+        }}>Aplicar</button>
+      </div>
+    </Modal>
+  );
+}
+
+interface Fila {
+  id: string;
+  tipo: string;
+  serie: string;
+  numero: string;
+  fechaEmision: string;
+  rucContraparte: string;
+  razonSocial: string | null;
+  moneda: string;
+  tipoCambio: number;
+  importeOriginal: number | null;
+  base: number;
+  igv: number;
+  noGravado: number;
+  total: number;
+  estado: string;
+  motivoExclusion: string | null;
+}
+
+/** Lista paginada de los comprobantes del mes (la revisión y las decisiones llegan en A15 y A16). */
+export function ListaComprobantes() {
+  const { id, registro: ruta } = useParams();
+  const registro: Registro = ruta === 'ventas' ? 'VENTA' : 'COMPRA';
+  const { periodo } = useSesion();
+  const [estado, setEstado] = useState('');
+  const [pagina, setPagina] = useState(1);
+  const [datos, setDatos] = useState<{ totalFilas: number; filas: Fila[]; resumen: ResumenEstado[] } | null>(null);
+  const POR_PAGINA = 50;
+
+  useEffect(() => {
+    setDatos(null);
+    const q = new URLSearchParams({ registro, pagina: String(pagina), porPagina: String(POR_PAGINA) });
+    if (estado) q.set('estado', estado);
+    api<typeof datos>('GET', `/empresas/${id}/periodos/${periodo}/comprobantes?${q}`).then(setDatos).catch(() => setDatos({ totalFilas: 0, filas: [], resumen: [] }));
+  }, [id, periodo, registro, estado, pagina]);
+
+  const paginas = datos ? Math.max(1, Math.ceil(datos.totalFilas / POR_PAGINA)) : 1;
+  return (
+    <>
+      <Link to={`/empresas/${id}`} className="enlace">← Ficha de la empresa</Link>
+      <div className="encabezado">
+        <div>
+          <h1>{NOMBRE_REGISTRO[registro]} · {nombrePeriodo(periodo)}</h1>
+          <p className="texto-suave">Importes en soles; los de otra moneda se convirtieron con el tipo de cambio de SIRE.</p>
+        </div>
+      </div>
+      <div className="filtros">
+        <div className="pestanas" role="tablist">
+          {['', 'POR_REVISAR', 'CONTABILIZADA', 'EXCLUIDA'].map((e) => (
+            <button key={e} type="button" role="tab" aria-selected={estado === e} onClick={() => { setEstado(e); setPagina(1); }}>
+              {e ? ESTADO_REVISION[e] : 'Todos'}{datos && e ? ` (${datos.resumen.find((r) => r.estado === e)?.cantidad ?? 0})` : ''}
+            </button>
+          ))}
+        </div>
+      </div>
+      {!datos ? <Cargando /> : datos.filas.length === 0 ? <p className="vacio">No hay comprobantes con ese filtro.</p> : (
+        <>
+          <div className="tabla-contenedor">
+            <table className="tabla">
+              <thead>
+                <tr><th>Fecha</th><th>Tipo</th><th>Serie-número</th><th>{registro === 'COMPRA' ? 'Proveedor' : 'Cliente'}</th><th className="num">Base</th><th className="num">IGV</th><th className="num">No gravado</th><th className="num">Total</th><th>Estado</th></tr>
+              </thead>
+              <tbody>
+                {datos.filas.map((f) => (
+                  <tr key={f.id}>
+                    <td className="nowrap">{fecha(f.fechaEmision)}</td>
+                    <td>{f.tipo}</td>
+                    <td className="mono nowrap">{f.serie}-{f.numero}</td>
+                    <td>{f.razonSocial ?? '—'}<br /><small className="texto-suave mono">{f.rucContraparte}</small></td>
+                    <td className="num">{soles(f.base)}</td>
+                    <td className="num">{soles(f.igv)}</td>
+                    <td className="num">{soles(f.noGravado)}</td>
+                    <td className="num">{soles(f.total)}{f.moneda !== 'PEN' && <><br /><small className="texto-suave">{f.moneda} {soles(f.importeOriginal)} × {f.tipoCambio}</small></>}</td>
+                    <td><Insignia estado={COLOR_REVISION[f.estado]} texto={ESTADO_REVISION[f.estado]} />{f.motivoExclusion && <div className="motivo">{f.motivoExclusion}</div>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="paginacion">
+            <button type="button" className="boton boton-secundario" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
+            <span>Página {pagina} de {paginas} · {datos.totalFilas} comprobantes</span>
+            <button type="button" className="boton boton-secundario" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
+          </div>
+        </>
+      )}
+    </>
+  );
+}

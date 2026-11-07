@@ -28,6 +28,14 @@ export class CifradoService {
     return descifrar(paquete, this.config.claveMaestra).toString('utf8');
   }
 
+  cifrarBytes(datos: Buffer): Buffer {
+    return cifrar(datos, this.config.claveMaestra);
+  }
+
+  descifrarBytes(paquete: Buffer): Buffer {
+    return descifrar(paquete, this.config.claveMaestra);
+  }
+
   /** Cifrado de sobre (A05 §8.4): los valores con una clave de datos nueva y esa clave con la clave maestra. */
   cifrarSobre(valores: Record<string, string>): { valores: Buffer; claveDatos: Buffer } {
     const claveDatos = randomBytes(32);

@@ -4,6 +4,7 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { Marco } from './componentes/Marco';
 import { Cargando } from './componentes/ui';
 import { Bitacora } from './paginas/Bitacora';
+import { ListaComprobantes } from './paginas/Comprobantes';
 import { Empresa } from './paginas/Empresa';
 import { Empresas } from './paginas/Empresas';
 import { Ingreso } from './paginas/Ingreso';
@@ -30,6 +31,7 @@ function Rutas() {
       <Route element={<Marco />}>
         <Route path="/empresas" element={<Empresas />} />
         <Route path="/empresas/:id" element={<Empresa />} />
+        <Route path="/empresas/:id/comprobantes/:registro" element={<ListaComprobantes />} />
         {puede('usuarios.ver') && <Route path="/usuarios" element={<Usuarios />} />}
         {puede('bitacora.ver') && <Route path="/bitacora" element={<Bitacora />} />}
         <Route path="/mi-cuenta" element={<MiCuenta />} />

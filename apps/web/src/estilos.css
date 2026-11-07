@@ -161,3 +161,16 @@ details summary { cursor: pointer; color: var(--primario); margin-top: 14px; }
   .datos { grid-template-columns: 1fr; gap: 2px; }
   .datos dd { margin-bottom: 8px; }
 }
+
+.tarjeta-ancha { grid-column: 1 / -1; }
+.registros { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+.registro h3 { margin-top: 0; }
+.conteos { list-style: none; padding: 0; margin: 0 0 6px; display: flex; flex-direction: column; gap: 4px; }
+.cifras { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0; }
+.cifras div { background: #f4f6f9; border-radius: 8px; padding: 10px; display: flex; flex-direction: column; }
+.cifras strong { font-size: 1.5rem; }
+.cifras small { color: var(--suave); }
+.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.paginacion { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }
+a.boton { text-decoration: none; display: inline-block; }
+@media (max-width: 820px) { .cifras { grid-template-columns: repeat(2, 1fr); } }

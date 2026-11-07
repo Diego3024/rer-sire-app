@@ -1,6 +1,6 @@
 {
   "name": "rer-sire-app",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Plataforma web para la automatización del proceso RER y SIRE (Estudio Contable ABC)",
   "workspaces": [
@@ -21,7 +21,7 @@
     "dev:api": "npm run dev -w @rer/api",
     "dev:worker": "npm run dev -w @rer/worker",
     "dev:web": "npm run dev -w @rer/web",
-    "test": "npm run build -w @rer/compartido && npm run test -w @rer/compartido && npm run test -w @rer/api",
+    "test": "npm run build -w @rer/compartido && npm run test -w @rer/compartido && npm run test -w @rer/api && npm run test -w @rer/worker",
     "verificar": "npm run build && npm test"
   },
   "devDependencies": {

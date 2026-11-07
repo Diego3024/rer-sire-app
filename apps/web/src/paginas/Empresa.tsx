@@ -5,6 +5,7 @@ import { api, ErrorApi } from '../api';
 import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
 import { fecha, fechaHora, hoyLima, nombreEstado } from '../formato';
 import { useSesion } from '../sesion';
+import { ComprobantesDelMes } from './Comprobantes';
 import { Vencimiento, type Persona } from './Empresas';
 
 interface Ficha {
@@ -142,6 +143,11 @@ export function Empresa() {
             </>
           )}
         </section>
+
+        {mes && (
+          <ComprobantesDelMes key={mes.id} clienteId={ficha.id} anioMes={mes.anioMes} conCredencial={!!ficha.credencial}
+            editable={activa && ['PENDIENTE', 'PROCESADO_CON_OBSERVACIONES'].includes(mes.estado)} />
+        )}
 
         <section className="tarjeta">
           <h2>Cartera</h2>

@@ -14,6 +14,9 @@ import { CifradoService } from './comun/cifrado.service';
 import { CorreoService } from './comun/correo.service';
 import { DbService } from './comun/db.service';
 import { FiltroErrores } from './comun/errores.filter';
+import { ColaService } from './ingesta/cola.service';
+import { IngestaController } from './ingesta/ingesta.controller';
+import { IngestaService } from './ingesta/ingesta.service';
 import { ContrasenasController, MiCuentaController } from './identidad/cuenta.controller';
 import { ContrasenasService } from './identidad/contrasenas.service';
 import { SesionesController } from './identidad/sesiones.controller';
@@ -28,12 +31,13 @@ const config = leerConfig();
     JwtModule.register({ secret: config.jwtSecreto, signOptions: { algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } }),
     ThrottlerModule.forRoot([{ name: 'ingreso', ttl: 60_000, limit: config.limiteIngresosPorMinuto }]),
   ],
-  controllers: [SesionesController, ContrasenasController, MiCuentaController, UsuariosController, EmpresasController, BitacoraController],
+  controllers: [SesionesController, ContrasenasController, MiCuentaController, UsuariosController, EmpresasController, BitacoraController, IngestaController],
   providers: [
     { provide: CONFIG, useValue: config satisfies Config },
     DbService, BitacoraService, CifradoService, CorreoService,
     SesionesService, ContrasenasService, UsuariosService,
     EmpresasService, AsignacionesService, PeriodosService, CredencialesService,
+    IngestaService, ColaService,
     { provide: APP_GUARD, useClass: AccesoGuard },
     { provide: APP_FILTER, useClass: FiltroErrores },
   ],

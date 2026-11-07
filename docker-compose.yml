@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: ${PG_SUPERUSUARIO_CLAVE:-rer_super_dev}
       RER_MIGRACION_CLAVE: ${RER_MIGRACION_CLAVE:-rer_migracion_dev}
       RER_APP_CLAVE: ${RER_APP_CLAVE:-rer_app_dev}
+      RER_WORKER_CLAVE: ${RER_WORKER_CLAVE:-rer_worker_dev}
     ports:
       - "127.0.0.1:5440:5432"
     volumes:

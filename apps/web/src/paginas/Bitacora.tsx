@@ -24,6 +24,7 @@ const CATEGORIAS: Record<string, string> = {
   EMPRESA: 'Empresas',
   ASIGNACION: 'Cartera',
   ESTADO: 'Estados del mes',
+  INGESTA: 'Cargas',
 };
 
 function resumen(e: Evento): string {
@@ -35,6 +36,8 @@ function resumen(e: Evento): string {
   if (typeof d.campo === 'string') partes.push(`${d.campo}: «${d.anterior ?? '—'}» → «${d.nuevo ?? '—'}»`);
   if (typeof d.rol === 'string') partes.push(`Rol ${d.rol}`);
   if (typeof d.tipo === 'string') partes.push(d.tipo === 'TITULAR' ? 'Titular' : 'Apoyo');
+  if (typeof d.nuevos === 'number') partes.push(`${d.nuevos} nuevos, ${d.se_mantienen} se mantienen, ${d.excluidos_sire} excluidos en SIRE`);
+  if (typeof d.mensaje === 'string') partes.push(d.mensaje);
   if (typeof d.permiso === 'string') partes.push(`Permiso que faltó: ${d.permiso}`);
   if (typeof d.correo === 'string' && e.categoria === 'ACCESO') partes.push(d.correo);
   return partes.join(' · ');

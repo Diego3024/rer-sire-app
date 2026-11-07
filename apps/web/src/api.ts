@@ -28,12 +28,13 @@ export function alTerminar(fn: () => void) {
 
 async function pedir(metodo: string, ruta: string, cuerpo?: unknown): Promise<Response> {
   const cabeceras: Record<string, string> = {};
-  if (cuerpo !== undefined) cabeceras['Content-Type'] = 'application/json';
+  const esFormulario = cuerpo instanceof FormData;
+  if (cuerpo !== undefined && !esFormulario) cabeceras['Content-Type'] = 'application/json';
   if (tokenAcceso) cabeceras.Authorization = `Bearer ${tokenAcceso}`;
   return fetch(`/api${ruta}`, {
     method: metodo,
     headers: cabeceras,
-    body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo),
+    body: cuerpo === undefined ? undefined : esFormulario ? cuerpo : JSON.stringify(cuerpo),
     credentials: 'same-origin',
   });
 }

@@ -8,6 +8,10 @@ export class FiltroErrores implements ExceptionFilter {
 
   catch(error: unknown, host: ArgumentsHost) {
     const res = host.switchToHttp().getResponse<Response>();
+    if (error instanceof HttpException && error.getStatus() === 413) {
+      res.status(413).json({ mensaje: 'El archivo pasa los 10 MB permitidos.' });
+      return;
+    }
     if (error instanceof HttpException) {
       const cuerpo = error.getResponse();
       const datos = typeof cuerpo === 'string' ? { mensaje: cuerpo } : (cuerpo as Record<string, unknown>);

@@ -12,16 +12,20 @@ import { AppModule } from '../src/app.module';
 import { configurar } from '../src/aplicacion';
 import { cifrar } from '../src/comun/cifrado.service';
 import { CorreoService, Mensaje } from '../src/comun/correo.service';
+import { ColaService } from '../src/ingesta/cola.service';
 
 export const CLAVE = 'Prueba.Segura-2026';
 let hashClave: Promise<string> | null = null;
 
 export const correos: Mensaje[] = [];
+export const encolados: string[] = [];
 
 export async function crearApp(): Promise<INestApplication> {
   const modulo = await Test.createTestingModule({ imports: [AppModule] })
     .overrideProvider(CorreoService)
     .useValue({ enviar: async (m: Mensaje) => void correos.push(m) })
+    .overrideProvider(ColaService)
+    .useValue({ encolarDescarga: async (id: string) => void encolados.push(id) })
     .compile();
   const app = modulo.createNestApplication<NestExpressApplication>({ logger: ['error'] });
   configurar(app);

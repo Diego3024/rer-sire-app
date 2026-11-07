@@ -1,0 +1,347 @@
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { ErrorArchivoSire, leerArchivoSire, NOMBRE_REGISTRO, nombrePeriodo, type LecturaSire, type Registro } from '@rer/compartido';
+import { createHash } from 'node:crypto';
+import { PoolClient } from 'pg';
+import { BitacoraService } from '../comun/bitacora.service';
+import { CifradoService } from '../comun/cifrado.service';
+import { Contexto, DbService } from '../comun/db.service';
+import type { OrigenPeticion, UsuarioActual } from '../comun/peticion';
+import { textoDelArchivo } from './archivo-sire';
+import { ColaService } from './cola.service';
+
+export const MOTIVO_EXCLUIDO_SIRE = 'Excluido en SIRE';
+const ESTADOS_EDITABLES = ['PENDIENTE', 'PROCESADO_CON_OBSERVACIONES'];
+
+interface Periodo {
+  id: string;
+  estado: string;
+  ruc: string;
+  cliente_estado: string;
+}
+
+export interface Resumen {
+  loteId: string;
+  registro: Registro;
+  origen: 'API' | 'ARCHIVO';
+  estado: string;
+  nombreArchivo: string | null;
+  filasLeidas: number | null;
+  filasRechazadas: number | null;
+  nuevos: number | null;
+  seMantienen: number | null;
+  excluidosSire: number | null;
+  errores: Array<{ fila: number; mensaje: string }>;
+  mensaje: string | null;
+  archivoRepetido: { fechaHora: string; usuario: string } | null;
+  totales: { base: number; igv: number; total: number } | null;
+}
+
+const centimosASoles = (c: number) => Math.round(c) / 100;
+
+/**
+ * Pipeline único de ingesta (ADR-04): el archivo subido y la descarga por API terminan en el mismo
+ * lector, la misma validación y el mismo resumen previo por CAR antes de tocar los comprobantes.
+ */
+@Injectable()
+export class IngestaService {
+  constructor(
+    private readonly db: DbService,
+    private readonly bitacora: BitacoraService,
+    private readonly cifrado: CifradoService,
+    private readonly cola: ColaService,
+  ) {}
+
+  // A11: importación por archivo (.txt, .csv o .zip de SIRE).
+  async importarArchivo(ctx: Contexto, clienteId: string, anioMes: string, registro: Registro, nombre: string, contenido: Buffer, actor: UsuarioActual, origen: OrigenPeticion) {
+    const texto = textoDelArchivo(nombre, contenido);
+    return this.db.transaccion(ctx, async (db) => {
+      const periodo = await this.periodoEditable(db, clienteId, anioMes);
+      const { lectura, hash } = await this.leer(db, periodo, clienteId, anioMes, registro, texto, contenido, actor, origen, nombre);
+      await db.query(
+        `UPDATE lote_ingesta SET estado = 'DESCARTADO', filas = NULL
+          WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3 AND estado = 'PREVIA'`,
+        [clienteId, periodo.id, registro],
+      );
+      const { rows } = await db.query<{ id: string }>(
+        `INSERT INTO lote_ingesta (cliente_id, periodo_id, registro, origen, estado, nombre_archivo, usuario_id)
+         VALUES ($1, $2, $3, 'ARCHIVO', 'PREVIA', $4, $5) RETURNING id`,
+        [clienteId, periodo.id, registro, nombre.slice(0, 255), actor.id],
+      );
+      await db.query(
+        'INSERT INTO lote_archivo (lote_id, cliente_id, contenido_cifrado, bytes) VALUES ($1, $2, $3, $4)',
+        [rows[0].id, clienteId, this.cifrado.cifrarBytes(contenido), contenido.length],
+      );
+      await this.guardarPrevia(db, rows[0].id, clienteId, periodo.id, lectura, hash);
+      return this.resumen(db, clienteId, rows[0].id);
+    });
+  }
+
+  // A12: la descarga por API la hace el worker; aquí solo se crea el lote y se encola.
+  async solicitarDescarga(ctx: Contexto, clienteId: string, anioMes: string, registro: Registro, actor: UsuarioActual, origen: OrigenPeticion) {
+    const loteId = await this.db.transaccion(ctx, async (db) => {
+      const periodo = await this.periodoEditable(db, clienteId, anioMes);
+      const credencial = await db.query('SELECT 1 FROM credencial_sire WHERE cliente_id = $1', [clienteId]);
+      if (!credencial.rowCount) {
+        throw new ConflictException({ mensaje: 'La empresa no tiene credenciales SIRE. Pide al contador que las registre, o importa el archivo .txt del registro.' });
+      }
+      await db.query(
+        `UPDATE lote_ingesta SET estado = 'DESCARTADO', filas = NULL
+          WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3 AND estado = 'PREVIA'`,
+        [clienteId, periodo.id, registro],
+      );
+      const { rows } = await db.query<{ id: string }>(
+        `INSERT INTO lote_ingesta (cliente_id, periodo_id, registro, origen, estado, mensaje, usuario_id)
+         VALUES ($1, $2, $3, 'API', 'EN_PROCESO', 'Pidiendo el archivo a SUNAT', $4)
+         ON CONFLICT DO NOTHING RETURNING id`,
+        [clienteId, periodo.id, registro, actor.id],
+      );
+      if (!rows[0]) throw new ConflictException({ mensaje: `Ya hay una descarga de ${NOMBRE_REGISTRO[registro].toLowerCase()} en curso para este mes.` });
+      await this.bitacora.registrar(
+        { categoria: 'INGESTA', evento: 'DESCARGA_SIRE_SOLICITADA', usuarioId: actor.id, clienteId, periodoId: periodo.id, detalle: { lote: rows[0].id, registro, anio_mes: anioMes }, ip: origen.ip },
+        db,
+      );
+      return rows[0].id;
+    });
+    await this.cola.encolarDescarga(loteId);
+    return { loteId };
+  }
+
+  /** Estado del lote. Si el worker ya trajo el archivo, se lee aquí con el mismo pipeline que un archivo subido. */
+  async lote(ctx: Contexto, clienteId: string, anioMes: string, loteId: string, actor: UsuarioActual, origen: OrigenPeticion) {
+    return this.db.transaccion(ctx, async (db) => {
+      const lote = await this.loteDelMes(db, clienteId, anioMes, loteId);
+      if (lote.estado === 'DESCARGADO') {
+        const { rows } = await db.query<{ contenido_cifrado: Buffer }>('SELECT contenido_cifrado FROM lote_archivo WHERE lote_id = $1', [loteId]);
+        const contenido = this.cifrado.descifrarBytes(rows[0].contenido_cifrado);
+        try {
+          const periodo = await this.periodoEditable(db, clienteId, anioMes);
+          const texto = textoDelArchivo(lote.nombre_archivo ?? 'sire.zip', contenido);
+          const { lectura, hash } = await this.leer(db, periodo, clienteId, anioMes, lote.registro, texto, contenido, actor, origen, lote.nombre_archivo);
+          await this.guardarPrevia(db, loteId, clienteId, periodo.id, lectura, hash);
+        } catch (e) {
+          const mensaje = (e as { response?: { mensaje?: string } }).response?.mensaje ?? (e as Error).message;
+          await db.query(`UPDATE lote_ingesta SET estado = 'FALLIDO', mensaje = $2 WHERE id = $1`, [loteId, mensaje]);
+        }
+      }
+      return this.resumen(db, clienteId, loteId);
+    });
+  }
+
+  // F06: aplicar la sincronización por CAR después de ver el resumen.
+  async aplicar(ctx: Contexto, clienteId: string, anioMes: string, loteId: string, actor: UsuarioActual, origen: OrigenPeticion) {
+    return this.db.transaccion(ctx, async (db) => {
+      const lote = await this.loteDelMes(db, clienteId, anioMes, loteId, true);
+      if (lote.estado !== 'PREVIA') throw new ConflictException({ mensaje: 'Esta carga ya no se puede aplicar. Vuelve a importar el archivo.' });
+      const periodo = await this.periodoEditable(db, clienteId, anioMes);
+      const filas = lote.filas ?? [];
+      const inicial = lote.registro === 'COMPRA' ? 'POR_REVISAR' : 'CONTABILIZADA';
+      const cars = filas.map((f: { car: string }) => f.car);
+
+      const insertados = await db.query(
+        `INSERT INTO comprobante (cliente_id, periodo_id, lote_id, registro, car, fila_origen, tipo_comprobante, serie, numero,
+                                  fecha_emision, fecha_vencimiento, tipo_doc_contraparte, ruc_contraparte, razon_social_contraparte,
+                                  moneda, tipo_cambio, base_gravada, igv, no_gravado, otros_tributos, total, importe_original,
+                                  es_importacion, doc_modificado, estado_sunat, estado_revision, datos_origen)
+         SELECT $1, $2, $3, $4, x.car, x.fila, x."tipoComprobante", x.serie, x.numero,
+                x."fechaEmision"::date, x."fechaVencimiento"::date, x."tipoDocContraparte", x."nroDocContraparte", left(x."razonSocialContraparte", 200),
+                x.moneda, x."tipoCambio", x."baseGravada" / 100.0, x.igv / 100.0, x."noGravado" / 100.0, x."otrosTributos" / 100.0,
+                x.total / 100.0, x."importeOriginal" / 100.0, x."esImportacion", x."docModificado", x."estadoSunat", $5, x.origen
+           FROM jsonb_to_recordset($6::jsonb) AS x(car text, fila int, "tipoComprobante" text, serie text, numero text,
+                "fechaEmision" text, "fechaVencimiento" text, "tipoDocContraparte" text, "nroDocContraparte" text,
+                "razonSocialContraparte" text, moneda text, "tipoCambio" numeric, "baseGravada" bigint, igv bigint,
+                "noGravado" bigint, "otrosTributos" bigint, total bigint, "importeOriginal" bigint, "esImportacion" boolean,
+                "docModificado" jsonb, "estadoSunat" text, origen jsonb)
+         ON CONFLICT (cliente_id, periodo_id, registro, car) DO NOTHING`,
+        [clienteId, periodo.id, loteId, lote.registro, inicial, JSON.stringify(filas)],
+      );
+      // Un CAR que había salido de SIRE y vuelve a aparecer regresa a su estado inicial.
+      await db.query(
+        `UPDATE comprobante SET estado_revision = $5, motivo_exclusion = NULL, decidido_por = NULL, decidido_en = now()
+          WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3 AND car = ANY($4::text[]) AND motivo_exclusion = $6`,
+        [clienteId, periodo.id, lote.registro, cars, inicial, MOTIVO_EXCLUIDO_SIRE],
+      );
+      const excluidos = await db.query(
+        `UPDATE comprobante SET estado_revision = 'EXCLUIDA', motivo_exclusion = $5, decidido_por = NULL, decidido_en = now()
+          WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3 AND NOT (car = ANY($4::text[]))
+            AND estado_revision <> 'EXCLUIDA'`,
+        [clienteId, periodo.id, lote.registro, cars, MOTIVO_EXCLUIDO_SIRE],
+      );
+      const nuevos = insertados.rowCount ?? 0;
+      await db.query(
+        `UPDATE lote_ingesta SET estado = 'COMPLETADO', aplicado_en = now(), filas = NULL,
+                nuevos = $2, se_mantienen = $3, excluidos_sire = $4 WHERE id = $1`,
+        [loteId, nuevos, cars.length - nuevos, excluidos.rowCount ?? 0],
+      );
+      await this.bitacora.registrar(
+        {
+          categoria: 'INGESTA', evento: 'LOTE_CARGADO', usuarioId: actor.id, clienteId, periodoId: periodo.id,
+          detalle: {
+            lote: loteId, registro: lote.registro, origen: lote.origen, archivo: lote.nombre_archivo, hash: lote.hash_sha256,
+            filas_leidas: lote.filas_leidas, filas_rechazadas: lote.filas_rechazadas,
+            nuevos, se_mantienen: cars.length - nuevos, excluidos_sire: excluidos.rowCount ?? 0,
+          },
+          ip: origen.ip,
+        },
+        db,
+      );
+      return this.resumen(db, clienteId, loteId);
+    });
+  }
+
+  async descartar(ctx: Contexto, clienteId: string, anioMes: string, loteId: string, actor: UsuarioActual, origen: OrigenPeticion) {
+    return this.db.transaccion(ctx, async (db) => {
+      const lote = await this.loteDelMes(db, clienteId, anioMes, loteId, true);
+      if (!['PREVIA', 'DESCARGADO', 'FALLIDO'].includes(lote.estado)) throw new ConflictException({ mensaje: 'Esta carga ya no se puede cancelar.' });
+      await db.query(`UPDATE lote_ingesta SET estado = 'DESCARTADO', filas = NULL WHERE id = $1`, [loteId]);
+      await this.bitacora.registrar(
+        { categoria: 'INGESTA', evento: 'LOTE_DESCARTADO', usuarioId: actor.id, clienteId, periodoId: lote.periodo_id, detalle: { lote: loteId, registro: lote.registro }, ip: origen.ip },
+        db,
+      );
+      return { mensaje: 'Carga cancelada. No cambió ningún comprobante.' };
+    });
+  }
+
+  lotes(ctx: Contexto, clienteId: string, anioMes: string) {
+    return this.db.transaccion(ctx, async (db) => {
+      const { rows } = await db.query(
+        `SELECT l.id, l.registro, l.origen, l.estado, l.nombre_archivo AS "nombreArchivo", l.filas_leidas AS "filasLeidas",
+                l.filas_rechazadas AS "filasRechazadas", l.nuevos, l.se_mantienen AS "seMantienen", l.excluidos_sire AS "excluidosSire",
+                l.mensaje, l.fecha_hora AS "fechaHora", l.aplicado_en AS "aplicadoEn", u.nombre AS usuario
+           FROM lote_ingesta l JOIN periodo p ON p.id = l.periodo_id JOIN usuario u ON u.id = l.usuario_id
+          WHERE l.cliente_id = $1 AND p.anio_mes = $2
+          ORDER BY l.fecha_hora DESC LIMIT 50`,
+        [clienteId, anioMes],
+      );
+      return rows;
+    });
+  }
+
+  comprobantes(ctx: Contexto, clienteId: string, anioMes: string, f: { registro: Registro; estado?: string; pagina: number; porPagina: number }) {
+    return this.db.transaccion(ctx, async (db) => {
+      const filtro = `c.cliente_id = $1 AND p.anio_mes = $2 AND c.registro = $3`;
+      const resumen = await db.query(
+        `SELECT c.estado_revision AS estado, count(*)::int AS cantidad, sum(c.base_gravada)::float AS base,
+                sum(c.igv)::float AS igv, sum(c.no_gravado)::float AS "noGravado", sum(c.total)::float AS total
+           FROM comprobante c JOIN periodo p ON p.id = c.periodo_id WHERE ${filtro} GROUP BY c.estado_revision`,
+        [clienteId, anioMes, f.registro],
+      );
+      const { rows } = await db.query(
+        `SELECT c.id, c.car, c.tipo_comprobante AS tipo, c.serie, c.numero, to_char(c.fecha_emision, 'YYYY-MM-DD') AS "fechaEmision",
+                c.ruc_contraparte AS "rucContraparte", c.razon_social_contraparte AS "razonSocial", c.moneda,
+                c.tipo_cambio::float AS "tipoCambio", c.importe_original::float AS "importeOriginal", c.base_gravada::float AS base,
+                c.igv::float AS igv, c.no_gravado::float AS "noGravado", c.total::float AS total, c.es_importacion AS "esImportacion",
+                c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", count(*) OVER ()::int AS "totalFilas"
+           FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
+          WHERE ${filtro} AND ($4::text IS NULL OR c.estado_revision = $4)
+          ORDER BY c.fecha_emision, c.serie, c.numero
+          LIMIT $5 OFFSET $6`,
+        [clienteId, anioMes, f.registro, f.estado ?? null, f.porPagina, (f.pagina - 1) * f.porPagina],
+      );
+      return {
+        resumen: resumen.rows,
+        totalFilas: rows[0]?.totalFilas ?? 0,
+        filas: rows.map(({ totalFilas: _t, ...r }) => r),
+      };
+    });
+  }
+
+  private async leer(
+    db: PoolClient, periodo: Periodo, clienteId: string, anioMes: string, registro: Registro, texto: string, contenido: Buffer,
+    actor: UsuarioActual, origen: OrigenPeticion, nombre: string | null,
+  ): Promise<{ lectura: LecturaSire; hash: string }> {
+    const rechazar = async (mensaje: string) => {
+      await this.bitacora.registrar({
+        categoria: 'INGESTA', evento: 'LOTE_RECHAZADO', usuarioId: actor.id, clienteId, periodoId: periodo.id,
+        detalle: { registro, archivo: nombre, motivo: mensaje }, ip: origen.ip,
+      });
+      return new BadRequestException({ mensaje });
+    };
+    let lectura: LecturaSire;
+    try {
+      lectura = leerArchivoSire(texto);
+    } catch (e) {
+      if (e instanceof ErrorArchivoSire) throw await rechazar(e.message);
+      throw e;
+    }
+    if (lectura.registro !== registro) {
+      throw await rechazar(`El archivo es de ${NOMBRE_REGISTRO[lectura.registro].toLowerCase()}, pero elegiste ${NOMBRE_REGISTRO[registro].toLowerCase()}.`);
+    }
+    if ((lectura.ruc && lectura.ruc !== periodo.ruc) || (lectura.periodo && lectura.periodo !== anioMes)) {
+      throw await rechazar(`El archivo es de otro periodo o de otra empresa (trae RUC ${lectura.ruc ?? '—'} y periodo ${lectura.periodo ?? '—'}; esperaba ${periodo.ruc} y ${anioMes}). No se cargó nada.`);
+    }
+    if (lectura.comprobantes.length === 0) {
+      throw await rechazar(lectura.filasLeidas === 0 ? 'El archivo no tiene comprobantes.' : 'Ninguna fila del archivo es válida. Revisa el reporte de errores.');
+    }
+    return { lectura, hash: createHash('sha256').update(contenido).digest('hex') };
+  }
+
+  private async guardarPrevia(db: PoolClient, loteId: string, clienteId: string, periodoId: string, lectura: LecturaSire, hash: string) {
+    const { rows } = await db.query<{ car: string; estado_revision: string }>(
+      `SELECT car, estado_revision FROM comprobante c JOIN lote_ingesta l ON l.id = $1
+        WHERE c.cliente_id = $2 AND c.periodo_id = $3 AND c.registro = l.registro`,
+      [loteId, clienteId, periodoId],
+    );
+    const existentes = new Set(rows.map((r) => r.car));
+    const nuevos = new Set(lectura.comprobantes.map((c) => c.car));
+    const seMantienen = lectura.comprobantes.filter((c) => existentes.has(c.car)).length;
+    const excluidos = rows.filter((r) => !nuevos.has(r.car) && r.estado_revision !== 'EXCLUIDA').length;
+    await db.query(
+      `UPDATE lote_ingesta SET estado = 'PREVIA', version_layout = $2, hash_sha256 = $3, filas_leidas = $4, filas_rechazadas = $5,
+              nuevos = $6, se_mantienen = $7, excluidos_sire = $8, errores = $9, filas = $10, mensaje = NULL
+        WHERE id = $1`,
+      [
+        loteId, lectura.versionLayout, hash, lectura.filasLeidas, lectura.errores.length,
+        lectura.comprobantes.length - seMantienen, seMantienen, excluidos,
+        JSON.stringify(lectura.errores), JSON.stringify(lectura.comprobantes),
+      ],
+    );
+  }
+
+  private async resumen(db: PoolClient, clienteId: string, loteId: string): Promise<Resumen> {
+    const { rows } = await db.query(
+      `SELECT l.*, (SELECT json_build_object('fechaHora', o.aplicado_en, 'usuario', u.nombre)
+                      FROM lote_ingesta o JOIN usuario u ON u.id = o.usuario_id
+                     WHERE o.cliente_id = l.cliente_id AND o.periodo_id = l.periodo_id AND o.hash_sha256 = l.hash_sha256
+                       AND o.estado = 'COMPLETADO' AND o.id <> l.id ORDER BY o.aplicado_en DESC LIMIT 1) AS repetido
+         FROM lote_ingesta l WHERE l.id = $1 AND l.cliente_id = $2`,
+      [loteId, clienteId],
+    );
+    const l = rows[0];
+    let totales: Resumen['totales'] = null;
+    if (Array.isArray(l.filas)) {
+      const suma = (k: string) => centimosASoles(l.filas.reduce((s: number, f: Record<string, number>) => s + f[k], 0));
+      totales = { base: suma('baseGravada'), igv: suma('igv'), total: suma('total') };
+    }
+    return {
+      loteId: l.id, registro: l.registro, origen: l.origen, estado: l.estado, nombreArchivo: l.nombre_archivo,
+      filasLeidas: l.filas_leidas, filasRechazadas: l.filas_rechazadas, nuevos: l.nuevos, seMantienen: l.se_mantienen,
+      excluidosSire: l.excluidos_sire, errores: (l.errores ?? []).slice(0, 100), mensaje: l.mensaje,
+      archivoRepetido: l.estado === 'PREVIA' ? l.repetido : null, totales,
+    };
+  }
+
+  private async periodoEditable(db: PoolClient, clienteId: string, anioMes: string): Promise<Periodo> {
+    const { rows } = await db.query<Periodo>(
+      `SELECT p.id, p.estado, c.ruc, c.estado AS cliente_estado
+         FROM periodo p JOIN cliente c ON c.id = p.cliente_id WHERE p.cliente_id = $1 AND p.anio_mes = $2`,
+      [clienteId, anioMes],
+    );
+    const p = rows[0];
+    if (!p) throw new NotFoundException({ mensaje: `${nombrePeriodo(anioMes)} no está abierto para esta empresa.` });
+    if (p.cliente_estado !== 'ACTIVO') throw new ConflictException({ mensaje: 'La empresa está dada de baja.' });
+    if (!ESTADOS_EDITABLES.includes(p.estado)) {
+      throw new ConflictException({ mensaje: 'El mes ya fue enviado a revisión o validado: no se pueden cargar comprobantes. Pide al contador que lo devuelva o lo reabra.' });
+    }
+    return p;
+  }
+
+  private async loteDelMes(db: PoolClient, clienteId: string, anioMes: string, loteId: string, bloquear = false) {
+    const { rows } = await db.query(
+      `SELECT l.* FROM lote_ingesta l JOIN periodo p ON p.id = l.periodo_id
+        WHERE l.id = $1 AND l.cliente_id = $2 AND p.anio_mes = $3 ${bloquear ? 'FOR UPDATE OF l' : ''}`,
+      [loteId, clienteId, anioMes],
+    );
+    if (!rows[0]) throw new NotFoundException({ mensaje: 'Carga no encontrada.' });
+    return rows[0];
+  }
+}
