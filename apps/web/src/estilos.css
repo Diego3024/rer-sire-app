@@ -174,3 +174,4 @@ details summary { cursor: pointer; color: var(--primario); margin-top: 14px; }
 .paginacion { display: flex; align-items: center; justify-content: center; gap: 14px; margin-top: 14px; }
 a.boton { text-decoration: none; display: inline-block; }
 @media (max-width: 820px) { .cifras { grid-template-columns: repeat(2, 1fr); } }
+.fila-clic { cursor: pointer; }

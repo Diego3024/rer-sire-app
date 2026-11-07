@@ -213,6 +213,9 @@ function Previa({ base, lote, onCerrar, onListo }: { base: string; lote: Lote; o
 interface Fila {
   id: string;
   tipo: string;
+  tipoNombre: string;
+  tasaIgv: number;
+  rucValido: boolean | null;
   serie: string;
   numero: string;
   fechaEmision: string;
@@ -237,6 +240,7 @@ export function ListaComprobantes() {
   const [estado, setEstado] = useState('');
   const [pagina, setPagina] = useState(1);
   const [datos, setDatos] = useState<{ totalFilas: number; filas: Fila[]; resumen: ResumenEstado[] } | null>(null);
+  const [detalle, setDetalle] = useState<string | null>(null);
   const POR_PAGINA = 50;
 
   useEffect(() => {
@@ -274,11 +278,12 @@ export function ListaComprobantes() {
               </thead>
               <tbody>
                 {datos.filas.map((f) => (
-                  <tr key={f.id}>
+                  <tr key={f.id} className="fila-clic" onClick={() => setDetalle(f.id)}>
                     <td className="nowrap">{fecha(f.fechaEmision)}</td>
-                    <td>{f.tipo}</td>
+                    <td>{f.tipoNombre}{f.tasaIgv === 10 && <span className="etiqueta-yo" title="IGV reducido de 10 %">IGV 10 %</span>}</td>
                     <td className="mono nowrap">{f.serie}-{f.numero}</td>
-                    <td>{f.razonSocial ?? '—'}<br /><small className="texto-suave mono">{f.rucContraparte}</small></td>
+                    <td>{f.razonSocial ?? '—'}{!['0', '-', ''].includes(f.rucContraparte ?? '') && <><br /><small className="texto-suave mono">{f.rucContraparte}</small></>}
+                      {f.rucValido === false && <small className="texto-alerta"> · RUC no válido</small>}</td>
                     <td className="num">{soles(f.base)}</td>
                     <td className="num">{soles(f.igv)}</td>
                     <td className="num">{soles(f.noGravado)}</td>
@@ -289,6 +294,7 @@ export function ListaComprobantes() {
               </tbody>
             </table>
           </div>
+          {detalle && <FichaComprobante ruta={`/empresas/${id}/periodos/${periodo}/comprobantes/${detalle}`} onCerrar={() => setDetalle(null)} />}
           <div className="paginacion">
             <button type="button" className="boton boton-secundario" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
             <span>Página {pagina} de {paginas} · {datos.totalFilas} comprobantes</span>
@@ -297,5 +303,86 @@ export function ListaComprobantes() {
         </>
       )}
     </>
+  );
+}
+
+interface Ficha {
+  registro: Registro;
+  car: string;
+  tipoNombre: string | null;
+  tipo: string;
+  serie: string;
+  numero: string;
+  fechaEmision: string;
+  fechaVencimiento: string | null;
+  nroDoc: string;
+  razonSocial: string | null;
+  rucValido: boolean | null;
+  moneda: string;
+  tipoCambio: number;
+  importeOriginal: number | null;
+  esImportacion: boolean;
+  tasaIgv: number;
+  importes: Record<string, number>;
+  docModificado: { tipo: string; serie: string; numero: string } | null;
+  referencia: { serie: string; numero: string; total: number } | null;
+  estado: string;
+  motivoExclusion: string | null;
+  filaOrigen: number;
+  datosOrigen: Record<string, string>;
+  lote: { origen: string; archivo: string | null; fechaHora: string; usuario: string; layout: string };
+}
+
+const ETIQUETAS: Array<[string, string, Registro | null]> = [
+  ['baseGravada', 'Base imponible gravada', null], ['igv', 'IGV', null],
+  ['baseDg', 'Base · destino gravado', 'COMPRA'], ['igvDg', 'IGV · destino gravado', 'COMPRA'],
+  ['baseDgng', 'Base · gravado y no gravado', 'COMPRA'], ['igvDgng', 'IGV · gravado y no gravado', 'COMPRA'],
+  ['baseDng', 'Base · destino no gravado', 'COMPRA'], ['igvDng', 'IGV · destino no gravado', 'COMPRA'],
+  ['valorExportacion', 'Exportación', 'VENTA'], ['exonerado', 'Exonerado', 'VENTA'], ['inafecto', 'Inafecto', 'VENTA'],
+  ['noGravado', 'No gravado', null], ['isc', 'ISC', null], ['icbper', 'ICBPER', null], ['otrosTributos', 'Otros tributos y cargos', null],
+  ['total', 'Total', null],
+];
+
+/** Ficha del comprobante: lo que usa el flujo RER y, aparte, la fila completa tal como vino de SIRE. */
+function FichaComprobante({ ruta, onCerrar }: { ruta: string; onCerrar: () => void }) {
+  const [f, setF] = useState<Ficha | null>(null);
+  useEffect(() => {
+    api<Ficha>('GET', ruta).then(setF).catch(() => onCerrar());
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ruta]);
+  return (
+    <Modal titulo={f ? `${f.tipoNombre ?? f.tipo} ${f.serie}-${f.numero}` : 'Comprobante'} onCerrar={onCerrar} ancho={760}>
+      {!f ? <Cargando /> : (
+        <>
+          <dl className="datos">
+            <dt>Fecha de emisión</dt><dd>{fecha(f.fechaEmision)}{f.fechaVencimiento && ` · vence ${fecha(f.fechaVencimiento)}`}</dd>
+            <dt>{f.registro === 'COMPRA' ? 'Proveedor' : 'Cliente'}</dt>
+            <dd>{f.razonSocial ?? '—'} {!['0', '-', ''].includes(f.nroDoc ?? '') && <span className="mono">{f.nroDoc}</span>}{f.rucValido === false && <span className="texto-alerta"> · RUC no válido</span>}</dd>
+            <dt>Estado</dt><dd><Insignia estado={COLOR_REVISION[f.estado]} texto={ESTADO_REVISION[f.estado]} />{f.motivoExclusion && ` · ${f.motivoExclusion}`}</dd>
+            {f.moneda !== 'PEN' && <><dt>Moneda</dt><dd>{f.moneda} {soles(f.importeOriginal)} × tipo de cambio {f.tipoCambio} (SIRE)</dd></>}
+            {f.esImportacion && <><dt>Importación</dt><dd>Sí ({f.tipo === '50' ? 'DUA' : 'courier'})</dd></>}
+            {f.tasaIgv === 10 && <><dt>Tasa de IGV</dt><dd>10 % (restaurantes y hoteles MYPE)</dd></>}
+            {f.docModificado && <><dt>Modifica a</dt><dd>{f.docModificado.serie}-{f.docModificado.numero}{f.referencia ? ` (cargado: S/ ${soles(f.referencia.total)})` : ' (no está cargado)'}</dd></>}
+          </dl>
+          <h3>Importes en soles</h3>
+          <table className="tabla tabla-compacta">
+            <tbody>
+              {ETIQUETAS.filter(([k, , r]) => (r === null || r === f.registro) && (f.importes[k] !== 0 || ['baseGravada', 'igv', 'total'].includes(k))).map(([k, nombre]) => (
+                <tr key={k}><td>{nombre}</td><td className="num">{soles(f.importes[k])}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <details>
+            <summary>Datos de SIRE (fila {f.filaOrigen} del {f.lote.origen === 'API' ? 'archivo descargado' : `archivo ${f.lote.archivo}`}, cargado el {fechaHora(f.lote.fechaHora)} por {f.lote.usuario})</summary>
+            <table className="tabla tabla-compacta">
+              <tbody>
+                {Object.entries(f.datosOrigen).filter(([, v]) => v !== '').map(([k, v]) => <tr key={k}><td>{k}</td><td className="mono">{v}</td></tr>)}
+              </tbody>
+            </table>
+            <p className="texto-suave">CAR {f.car} · formato {f.lote.layout}</p>
+          </details>
+        </>
+      )}
+    </Modal>
   );
 }

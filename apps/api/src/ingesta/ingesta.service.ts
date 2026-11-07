@@ -141,18 +141,35 @@ export class IngestaService {
         `INSERT INTO comprobante (cliente_id, periodo_id, lote_id, registro, car, fila_origen, tipo_comprobante, serie, numero,
                                   fecha_emision, fecha_vencimiento, tipo_doc_contraparte, ruc_contraparte, razon_social_contraparte,
                                   moneda, tipo_cambio, base_gravada, igv, no_gravado, otros_tributos, total, importe_original,
-                                  es_importacion, doc_modificado, estado_sunat, estado_revision, datos_origen)
+                                  es_importacion, doc_modificado, estado_sunat, estado_revision, datos_origen,
+                                  valor_exportacion, exonerado, inafecto, base_dg, igv_dg, base_dgng, igv_dgng, base_dng, igv_dng,
+                                  isc, icbper, tasa_igv, ruc_contraparte_valido)
          SELECT $1, $2, $3, $4, x.car, x.fila, x."tipoComprobante", x.serie, x.numero,
                 x."fechaEmision"::date, x."fechaVencimiento"::date, x."tipoDocContraparte", x."nroDocContraparte", left(x."razonSocialContraparte", 200),
                 x.moneda, x."tipoCambio", x."baseGravada" / 100.0, x.igv / 100.0, x."noGravado" / 100.0, x."otrosTributos" / 100.0,
-                x.total / 100.0, x."importeOriginal" / 100.0, x."esImportacion", x."docModificado", x."estadoSunat", $5, x.origen
+                x.total / 100.0, x."importeOriginal" / 100.0, x."esImportacion", x."docModificado", x."estadoSunat", $5, x.origen,
+                x."valorExportacion" / 100.0, x.exonerado / 100.0, x.inafecto / 100.0, x."baseDg" / 100.0, x."igvDg" / 100.0,
+                x."baseDgng" / 100.0, x."igvDgng" / 100.0, x."baseDng" / 100.0, x."igvDng" / 100.0, x.isc / 100.0, x.icbper / 100.0,
+                x."tasaIgv", x."rucContraparteValido"
            FROM jsonb_to_recordset($6::jsonb) AS x(car text, fila int, "tipoComprobante" text, serie text, numero text,
                 "fechaEmision" text, "fechaVencimiento" text, "tipoDocContraparte" text, "nroDocContraparte" text,
                 "razonSocialContraparte" text, moneda text, "tipoCambio" numeric, "baseGravada" bigint, igv bigint,
                 "noGravado" bigint, "otrosTributos" bigint, total bigint, "importeOriginal" bigint, "esImportacion" boolean,
-                "docModificado" jsonb, "estadoSunat" text, origen jsonb)
+                "docModificado" jsonb, "estadoSunat" text, origen jsonb, "valorExportacion" bigint, exonerado bigint,
+                inafecto bigint, "baseDg" bigint, "igvDg" bigint, "baseDgng" bigint, "igvDgng" bigint, "baseDng" bigint,
+                "igvDng" bigint, isc bigint, icbper bigint, "tasaIgv" numeric, "rucContraparteValido" boolean)
          ON CONFLICT (cliente_id, periodo_id, registro, car) DO NOTHING`,
         [clienteId, periodo.id, loteId, lote.registro, inicial, JSON.stringify(filas)],
+      );
+      // Las notas de crédito y débito se enlazan con el comprobante que modifican, si está cargado (A13).
+      await db.query(
+        `UPDATE comprobante n SET comprobante_referencia_id = o.id
+           FROM comprobante o
+          WHERE n.cliente_id = $1 AND n.periodo_id = $2 AND n.registro = $3 AND n.doc_modificado IS NOT NULL
+            AND n.comprobante_referencia_id IS NULL AND o.cliente_id = n.cliente_id AND o.registro = n.registro
+            AND o.tipo_comprobante = n.doc_modificado->>'tipo' AND o.serie = upper(n.doc_modificado->>'serie')
+            AND ltrim(o.numero, '0') = ltrim(n.doc_modificado->>'numero', '0') AND o.id <> n.id`,
+        [clienteId, periodo.id, lote.registro],
       );
       // Un CAR que había salido de SIRE y vuelve a aparecer regresa a su estado inicial.
       await db.query(
@@ -226,12 +243,14 @@ export class IngestaService {
         [clienteId, anioMes, f.registro],
       );
       const { rows } = await db.query(
-        `SELECT c.id, c.car, c.tipo_comprobante AS tipo, c.serie, c.numero, to_char(c.fecha_emision, 'YYYY-MM-DD') AS "fechaEmision",
+        `SELECT c.id, c.car, c.tipo_comprobante AS tipo, coalesce(t.abreviatura, c.tipo_comprobante) AS "tipoNombre", c.serie, c.numero, to_char(c.fecha_emision, 'YYYY-MM-DD') AS "fechaEmision",
                 c.ruc_contraparte AS "rucContraparte", c.razon_social_contraparte AS "razonSocial", c.moneda,
                 c.tipo_cambio::float AS "tipoCambio", c.importe_original::float AS "importeOriginal", c.base_gravada::float AS base,
                 c.igv::float AS igv, c.no_gravado::float AS "noGravado", c.total::float AS total, c.es_importacion AS "esImportacion",
-                c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", count(*) OVER ()::int AS "totalFilas"
+                c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", c.tasa_igv::float AS "tasaIgv",
+                c.ruc_contraparte_valido AS "rucValido", count(*) OVER ()::int AS "totalFilas"
            FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
+           LEFT JOIN tipo_comprobante t ON t.codigo = c.tipo_comprobante
           WHERE ${filtro} AND ($4::text IS NULL OR c.estado_revision = $4)
           ORDER BY c.fecha_emision, c.serie, c.numero
           LIMIT $5 OFFSET $6`,
@@ -242,6 +261,40 @@ export class IngestaService {
         totalFilas: rows[0]?.totalFilas ?? 0,
         filas: rows.map(({ totalFilas: _t, ...r }) => r),
       };
+    });
+  }
+
+  /** Ficha del comprobante con su desglose y la fila original de SIRE (trazabilidad del origen, RF-15). */
+  comprobante(ctx: Contexto, clienteId: string, anioMes: string, comprobanteId: string) {
+    return this.db.transaccion(ctx, async (db) => {
+      const { rows } = await db.query(
+        `SELECT c.id, c.registro, c.car, c.tipo_comprobante AS tipo, t.nombre AS "tipoNombre", c.serie, c.numero,
+                to_char(c.fecha_emision, 'YYYY-MM-DD') AS "fechaEmision", to_char(c.fecha_vencimiento, 'YYYY-MM-DD') AS "fechaVencimiento",
+                c.tipo_doc_contraparte AS "tipoDoc", c.ruc_contraparte AS "nroDoc", c.razon_social_contraparte AS "razonSocial",
+                c.ruc_contraparte_valido AS "rucValido", c.moneda, c.tipo_cambio::float AS "tipoCambio",
+                c.importe_original::float AS "importeOriginal", c.es_importacion AS "esImportacion", c.tasa_igv::float AS "tasaIgv",
+                json_build_object(
+                  'baseGravada', c.base_gravada::float, 'igv', c.igv::float, 'noGravado', c.no_gravado::float,
+                  'valorExportacion', c.valor_exportacion::float, 'exonerado', c.exonerado::float, 'inafecto', c.inafecto::float,
+                  'baseDg', c.base_dg::float, 'igvDg', c.igv_dg::float, 'baseDgng', c.base_dgng::float, 'igvDgng', c.igv_dgng::float,
+                  'baseDng', c.base_dng::float, 'igvDng', c.igv_dng::float, 'isc', c.isc::float, 'icbper', c.icbper::float,
+                  'otrosTributos', c.otros_tributos::float, 'total', c.total::float) AS importes,
+                c.doc_modificado AS "docModificado",
+                CASE WHEN r.id IS NULL THEN NULL ELSE json_build_object('id', r.id, 'serie', r.serie, 'numero', r.numero, 'total', r.total::float) END AS referencia,
+                c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", c.estado_sunat AS "estadoSunat",
+                c.fila_origen AS "filaOrigen", c.datos_origen AS "datosOrigen",
+                json_build_object('origen', l.origen, 'archivo', l.nombre_archivo, 'fechaHora', l.aplicado_en, 'usuario', u.nombre, 'layout', l.version_layout) AS lote
+           FROM comprobante c
+           JOIN periodo p ON p.id = c.periodo_id
+           JOIN lote_ingesta l ON l.id = c.lote_id
+           JOIN usuario u ON u.id = l.usuario_id
+           LEFT JOIN tipo_comprobante t ON t.codigo = c.tipo_comprobante
+           LEFT JOIN comprobante r ON r.id = c.comprobante_referencia_id
+          WHERE c.id = $1 AND c.cliente_id = $2 AND p.anio_mes = $3`,
+        [comprobanteId, clienteId, anioMes],
+      );
+      if (!rows[0]) throw new NotFoundException({ mensaje: 'Comprobante no encontrado.' });
+      return rows[0];
     });
   }
 

@@ -1,3 +1,5 @@
+import { rucValido } from './ruc';
+
 // Lector común de los archivos de SIRE (A11, ADR-04): el archivo subido y la descarga por API
 // entregan el mismo texto y pasan por aquí. Compras (RCE) y ventas (RVIE) en .csv (coma) o .txt (|).
 
@@ -29,6 +31,22 @@ export interface ComprobanteSire {
   total: number;
   /** Total en la moneda original (céntimos) cuando no es PEN. */
   importeOriginal: number | null;
+  /** Desglose (céntimos, en soles). Ventas: exportación, exonerado e inafecto. Compras: base e IGV por destino. */
+  valorExportacion: number;
+  exonerado: number;
+  inafecto: number;
+  baseDg: number;
+  igvDg: number;
+  baseDgng: number;
+  igvDgng: number;
+  baseDng: number;
+  igvDng: number;
+  isc: number;
+  icbper: number;
+  /** 18 o 10 (IGV reducido para restaurantes y hoteles MYPE, Ley 31556). */
+  tasaIgv: number;
+  /** RUC del proveedor o cliente con dígito verificador válido; null si no se identifica con RUC. */
+  rucContraparteValido: boolean | null;
   esImportacion: boolean;
   docModificado: { fecha: string | null; tipo: string; serie: string; numero: string } | null;
   estadoSunat: string | null;
@@ -53,6 +71,9 @@ export interface LecturaSire {
 }
 
 export class ErrorArchivoSire extends Error {}
+
+/** Notas de crédito: restan en los totales del mes. */
+const TIPOS_NOTA_CREDITO = new Set(['07', '87', '97']);
 
 const COLUMNAS_VENTA = ['Valor Facturado Exportación', 'BI Gravada', 'IGV / IPM'];
 const COLUMNAS_COMPRA = ['BI Gravado DG', 'IGV / IPM DG', 'Valor Adq. NG'];
@@ -167,24 +188,38 @@ export function leerArchivoSire(texto: string): LecturaSire {
       if (moneda !== 'PEN' && tipoCambio === 1) throw new Error(`comprobante en ${moneda} sin tipo de cambio`);
       const c = (col: string) => convertir(aCentimos(v(col)), tipoCambio, moneda);
 
-      const base = registro === 'VENTA'
-        ? c('BI Gravada')
-        : c('BI Gravado DG') + c('BI Gravado DGNG') + c('BI Gravado DNG');
-      const igv = registro === 'VENTA'
-        ? c('IGV / IPM')
-        : c('IGV / IPM DG') + c('IGV / IPM DGNG') + c('IGV / IPM DNG');
-      const noGravado = registro === 'VENTA'
-        ? c('Valor Facturado Exportación') + c('Mto Exonerado') + c('Mto Inafecto')
-        : c('Valor Adq. NG');
-      const otros = c('ISC') + c('ICBPER') + c(registro === 'VENTA' ? 'Otros Tributos' : 'Otros Trib/ Cargos');
+      const cero = () => 0;
+      const venta = registro === 'VENTA';
+      const valorExportacion = venta ? c('Valor Facturado Exportación') : 0;
+      const exonerado = venta ? c('Mto Exonerado') : 0;
+      const inafecto = venta ? c('Mto Inafecto') : 0;
+      const baseDg = venta ? cero() : c('BI Gravado DG');
+      const igvDg = venta ? cero() : c('IGV / IPM DG');
+      const baseDgng = venta ? cero() : c('BI Gravado DGNG');
+      const igvDgng = venta ? cero() : c('IGV / IPM DGNG');
+      const baseDng = venta ? cero() : c('BI Gravado DNG');
+      const igvDng = venta ? cero() : c('IGV / IPM DNG');
+      // Los descuentos globales de ventas reducen la base y el IGV, vengan con el signo que vengan.
+      const base = venta ? c('BI Gravada') - Math.abs(c('Dscto BI')) : baseDg + baseDgng + baseDng;
+      const igv = venta ? c('IGV / IPM') - Math.abs(c('Dscto IGV / IPM')) : igvDg + igvDgng + igvDng;
+      const noGravado = venta ? valorExportacion + exonerado + inafecto : c('Valor Adq. NG');
+      const isc = c('ISC');
+      const icbper = c('ICBPER');
+      const otros = isc + icbper + c(venta ? 'Otros Tributos' : 'Otros Trib/ Cargos');
       const totalOriginal = aCentimos(v('Total CP'));
+      const total = convertir(totalOriginal, tipoCambio, moneda);
+      // Las notas de crédito restan: si SUNAT las informa en positivo, se cambia el signo de todos sus importes.
+      const signo = TIPOS_NOTA_CREDITO.has(tipo) && total > 0 ? -1 : 1;
+      const s = (n: number) => (n === 0 ? 0 : n * signo);
+      const razon = base !== 0 ? Math.abs(igv / base) : 0;
+      const tasaIgv = base !== 0 && razon > 0.095 && razon < 0.105 ? 10 : 18;
 
       const tipoMod = v('Tipo CP Modificado');
       comprobantes.push({
         fila,
         car,
         tipoComprobante: tipo,
-        serie: v('Serie del CDP'),
+        serie: v('Serie del CDP').toUpperCase(),
         numero: v('Nro CP o Doc. Nro Inicial (Rango)'),
         fechaEmision: aFecha(v('Fecha de emisión'), true)!,
         fechaVencimiento: aFecha(v('Fecha Vcto/Pago'), false),
@@ -193,12 +228,25 @@ export function leerArchivoSire(texto: string): LecturaSire {
         razonSocialContraparte: v(columnaContraparte) || null,
         moneda,
         tipoCambio,
-        baseGravada: base,
-        igv,
-        noGravado,
-        otrosTributos: otros,
-        total: convertir(totalOriginal, tipoCambio, moneda),
-        importeOriginal: moneda === 'PEN' ? null : totalOriginal,
+        baseGravada: s(base),
+        igv: s(igv),
+        noGravado: s(noGravado),
+        otrosTributos: s(otros),
+        total: s(total),
+        importeOriginal: moneda === 'PEN' ? null : s(totalOriginal),
+        valorExportacion: s(valorExportacion),
+        exonerado: s(exonerado),
+        inafecto: s(inafecto),
+        baseDg: s(baseDg),
+        igvDg: s(igvDg),
+        baseDgng: s(baseDgng),
+        igvDgng: s(igvDgng),
+        baseDng: s(baseDng),
+        igvDng: s(igvDng),
+        isc: s(isc),
+        icbper: s(icbper),
+        tasaIgv,
+        rucContraparteValido: tipoDoc === '6' ? rucValido(nroDoc) : null,
         esImportacion: tipo === '50' || tipo === '53',
         docModificado: tipoMod
           ? { fecha: aFecha(v('Fecha Emisión Doc Modificado'), false), tipo: tipoMod, serie: v('Serie CP Modificado'), numero: v('Nro CP Modificado') }

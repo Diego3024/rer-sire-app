@@ -66,6 +66,12 @@ export class IngestaController {
     return this.ingesta.descartar(ctx, clienteId, am, loteId, u, o);
   }
 
+  @Get('comprobantes/:comprobanteId')
+  @RequierePermiso('empresas.ver')
+  comprobante(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Param('anioMes', mes) am: string, @Param('comprobanteId', IdValido) id: string) {
+    return this.ingesta.comprobante(ctx, clienteId, am, id);
+  }
+
   @Get('comprobantes')
   @RequierePermiso('empresas.ver')
   comprobantes(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Param('anioMes', mes) am: string, @Query(new Valida(filtro)) f: z.infer<typeof filtro>) {

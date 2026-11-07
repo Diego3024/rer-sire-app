@@ -15,7 +15,8 @@ Row Level Security. Modelo de datos según el A07.
 | A10 Cartera de clientes y periodos | Construida y probada | `apps/api/src/cartera`, `apps/worker`, `db/migraciones/003` y `004` |
 | A11 Importación SIRE .txt/.csv | Construida y probada | `packages/compartido/src/sire.ts`, `apps/api/src/ingesta`, `db/migraciones/006` |
 | A12 Integración API SIRE | Construida y probada con un SUNAT simulado; falta la prueba con las credenciales reales | `apps/worker/src/sire-cliente.ts`, `apps/worker/src/descarga.ts` |
-| A13 en adelante | Pendiente | — |
+| A13 Normalización y mapeo de datos RER | Construida y probada | `packages/compartido/src/sire.ts`, `db/migraciones/007`, ficha del comprobante en la web |
+| A14 en adelante | Pendiente | — |
 
 ## Requisitos
 
@@ -66,6 +67,7 @@ Las pruebas de la API usan la base `rer_sire_test`, que se vacía y se migra en 
 | `apps/api/test/a09-permisos-y-aislamiento.test.ts` | CP-02, CP-05, CP-27, CP-31; una prueba negativa por permiso y rol que no lo tiene |
 | `apps/api/test/a10-cartera-y-periodos.test.ts` | RF-02, RF-03, RF-16, RF-19, RF-20, RF-21, RS-02 |
 | `apps/api/test/a11-importacion-sire.test.ts` | F05-04 a F05-09, F06-01 a F06-03, F10-01, F16-02 (1 050 comprobantes) y el lado de la API de la descarga |
+| `apps/api/test/a13-normalizacion.test.ts` | F10-01 a F10-03; desglose por destino; notas de crédito enlazadas y en negativo; descuentos; IGV 10 %; RUC no válido |
 | `apps/worker/src/descarga.test.ts` | F05-01 y F05-03 contra un SUNAT simulado; credenciales rechazadas; solo servidores de SUNAT; cortocircuito |
 | `packages/compartido/src/compartido.test.ts` | RUC, matriz de permisos, reglas de contraseña, periodos y lector de archivos SIRE |
 
@@ -113,3 +115,7 @@ apps/web/        React + Vite: ingreso, empresas, ficha de empresa, usuarios, bi
   Los montos de SUNAT no se pueden modificar: lo impide un disparador de la base.
 - Solo el worker lee las credenciales SIRE (rol `rer_worker`) y solo habla con servidores `*.sunat.gob.pe`.
   Tras 3 caídas de SUNAT en 10 minutos deja de intentar durante 5 y pide importar el archivo.
+- Normalización RER (A13): los importes se guardan desglosados (compras por destino DG, DGNG y DNG; ventas en
+  gravada neta de descuentos, exportación, exonerado e inafecto). Las notas de crédito quedan en negativo y se
+  enlazan con el comprobante que modifican. Se marcan el IGV de 10 % y el RUC con dígito verificador inválido.
+  La lista muestra solo los campos del flujo RER (RF-08); la fila completa de SIRE está en la ficha.
