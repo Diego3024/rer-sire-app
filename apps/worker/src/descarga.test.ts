@@ -24,8 +24,9 @@ interface Simulacion {
   consultasHastaListo: number;
   pedidos: string[];
   cuerpoToken: string;
+  ticketNoVisible: boolean;
 }
-const sim: Simulacion = { tokenEstado: 200, propuestaEstado: 200, consultasHastaListo: 2, pedidos: [], cuerpoToken: '' };
+const sim: Simulacion = { tokenEstado: 200, propuestaEstado: 200, consultasHastaListo: 2, pedidos: [], cuerpoToken: '', ticketNoVisible: false };
 let servidor: Server;
 let base = '';
 
@@ -49,9 +50,13 @@ before(async () => {
         return sim.propuestaEstado === 200 ? json(200, { numTicket: '20260900000123' }) : json(sim.propuestaEstado, {});
       }
       if (url.pathname.endsWith('/consultaestadotickets')) {
+        if (sim.ticketNoVisible) {
+          sim.ticketNoVisible = false;
+          return json(422, { cod: 422, errors: [{ cod: 1070, msg: 'Aún no visible' }] });
+        }
         sim.consultasHastaListo--;
         if (sim.consultasHastaListo > 0) return json(200, { registros: [{ numTicket: '20260900000123', desEstadoProceso: 'En proceso' }] });
-        return json(200, { registros: [{ numTicket: '20260900000123', codProceso: '10', archivoReporte: [{ nomArchivoReporte: 'LE2099900001120260900140400001EXP2.zip', codTipoArchivoReporte: '00' }] }] });
+        return json(200, { registros: [{ numTicket: '20260900000123', codProceso: '10', archivoReporte: [{ nomArchivoReporte: 'LE2099900001120260900140400001EXP2.zip', codTipoAchivoReporte: '00' }] }] });
       }
       if (url.pathname.endsWith('/archivoreporte')) {
         const zip = new AdmZip();
@@ -87,6 +92,13 @@ test('las ventas usan la ruta de la propuesta RVIE', async () => {
   Object.assign(sim, { tokenEstado: 200, propuestaEstado: 200, consultasHastaListo: 1, pedidos: [] });
   await cliente().descargarPropuesta('20999000011', 'VENTA', '202609', CREDENCIAL);
   assert.ok(sim.pedidos.some((p) => p.includes('/rvie/propuesta/web/propuesta/202609/exportapropuesta')));
+});
+
+test('espera cuando el ticket recién emitido aún no aparece en SUNAT', async () => {
+  Object.assign(sim, { tokenEstado: 200, propuestaEstado: 200, consultasHastaListo: 1, ticketNoVisible: true, pedidos: [] });
+  const resultado = await cliente().descargarPropuesta('20999000011', 'COMPRA', '202609', CREDENCIAL);
+  assert.equal(resultado.ticket, '20260900000123');
+  assert.equal(sim.pedidos.filter((p) => p.endsWith('/consultaestadotickets')).length, 2);
 });
 
 test('credenciales rechazadas por SUNAT dan un mensaje claro y sin secretos', async () => {

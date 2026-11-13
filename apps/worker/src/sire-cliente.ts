@@ -28,6 +28,8 @@ export class ErrorSire extends Error {
   }
 }
 
+class TicketAunNoVisible extends Error {}
+
 export const MENSAJE_SIRE_CAIDO = 'SUNAT no responde. Importa el archivo .txt del registro elegido.';
 
 const RUTA_PROPUESTA = {
@@ -60,6 +62,13 @@ function buscarTexto(valor: unknown, claves: string[]): string | null {
     if (r) return r;
   }
   return null;
+}
+
+function contieneCodigo(valor: unknown, codigo: string): boolean {
+  if (Array.isArray(valor)) return valor.some((v) => contieneCodigo(v, codigo));
+  if (!valor || typeof valor !== 'object') return false;
+  return Object.entries(valor as Objeto).some(([clave, v]) =>
+    (['cod', 'codigo', 'code'].includes(clave) && String(v) === codigo) || contieneCodigo(v, codigo));
 }
 
 export class SireCliente {
@@ -134,12 +143,18 @@ export class SireCliente {
     const limite = Date.now() + (this.config.tiempoMaximoMs ?? 180_000);
     for (let intento = 0; ; intento++) {
       const parametros = new URLSearchParams({ perIni: periodo, perFin: periodo, page: '1', perPage: '20', numTicket: ticket });
-      const cuerpo = await this.json(await this.pedir(`${this.config.apiUrl}${RUTA_TICKETS}?${parametros}`, token));
+      let cuerpo: unknown;
+      try {
+        cuerpo = await this.json(await this.pedir(`${this.config.apiUrl}${RUTA_TICKETS}?${parametros}`, token, true));
+      } catch (error) {
+        if (!(error instanceof TicketAunNoVisible)) throw error;
+        cuerpo = null;
+      }
       const nombre = buscarTexto(cuerpo, ['nomArchivoReporte', 'nombreArchivoReporte']);
       if (nombre) {
         const codProceso = buscarTexto(cuerpo, ['codProceso']);
         if (!codProceso) throw new ErrorSire('SUNAT informó el archivo, pero sin el código de proceso para descargarlo.', 'RESPUESTA');
-        return { nombre, codigo: buscarTexto(cuerpo, ['codTipoArchivoReporte']), codProceso };
+        return { nombre, codigo: buscarTexto(cuerpo, ['codTipoArchivoReporte', 'codTipoAchivoReporte']), codProceso };
       }
       const estado = buscarTexto(cuerpo, ['desEstadoProceso', 'desEstadoEnvio', 'estado']) ?? '';
       if (/error|rechaz|fall|cancel/i.test(estado)) throw new ErrorSire(`SUNAT no pudo preparar el archivo: ${estado}.`, 'RESPUESTA');
@@ -150,12 +165,12 @@ export class SireCliente {
     }
   }
 
-  private pedir(url: string, token: string): Promise<Response> {
-    return this.fetch(url, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } });
+  private pedir(url: string, token: string, consultaTicket = false): Promise<Response> {
+    return this.fetch(url, { headers: { Accept: 'application/json', Authorization: `Bearer ${token}` } }, consultaTicket);
   }
 
   /** 30 s por petición; reintenta dos veces ante 429 o 5xx. Los mensajes nunca incluyen credenciales ni tokens. */
-  private async fetch(url: string, opciones: RequestInit): Promise<Response> {
+  private async fetch(url: string, opciones: RequestInit, consultaTicket = false): Promise<Response> {
     this.verificarHost(url);
     for (let intento = 0; intento < 3; intento++) {
       const control = new AbortController();
@@ -176,6 +191,14 @@ export class SireCliente {
       }
       if (respuesta.status >= 500 || respuesta.status === 429) throw new ErrorSire(MENSAJE_SIRE_CAIDO, 'NO_DISPONIBLE');
       const texto = await respuesta.text().catch(() => '');
+      if (consultaTicket && respuesta.status === 422) {
+        try {
+          const datos = JSON.parse(texto) as unknown;
+          if (contieneCodigo(datos, '1070')) throw new TicketAunNoVisible();
+        } catch (error) {
+          if (error instanceof TicketAunNoVisible) throw error;
+        }
+      }
       if (respuesta.status === 422 && /sin (informaci|comprobantes|registros)|no existe/i.test(texto)) {
         throw new ErrorSire('SUNAT no tiene comprobantes de ese registro para el periodo.', 'SIN_DATOS');
       }
