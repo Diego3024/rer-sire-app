@@ -1,0 +1,199 @@
+Crea un PROTOTIPO DE DISEÑO de alta fidelidad, navegable, llamado "RER Control v1.1 · Estudio Contable ABC", en español de Perú.
+OBJETIVO: mostrar cómo se verá y cómo se navegará la plataforma, no programar su lógica. Usa DATOS FIJOS DE EJEMPLO escritos en el diseño (los que doy abajo, sin calcular nada). Los botones solo navegan, abren un modal o muestran un aviso. No conectes ningún servicio externo. Prioriza que todas las pantallas existan, se vean consistentes y profesionales y se pueda navegar entre ellas.
+
+CONTEXTO EN UNA LÍNEA: software interno de un estudio contable en el que los practicantes, con la revisión del contador, preparan cada mes las compras, las ventas y la declaración mensual (Formulario Virtual 621: IGV y Renta) de empresas del Régimen Especial de Renta (RER). Los datos vienen del SIRE de SUNAT y el practicante decide con el dueño de cada empresa qué comprobantes se contabilizan. El sistema NO declara: prepara, compara con SUNAT y la declaración la presenta una persona.
+
+══════════ 1. SISTEMA DE DISEÑO (igual en TODAS las pantallas) ══════════
+Estilo: SaaS B2B sobrio y moderno, tipo panel administrativo. Desktop-first (1440 px de referencia). Nada de estética de landing page, gradientes llamativos ni ilustraciones grandes.
+COLORES: primario #1F3864 (barra lateral, botón primario, enlaces activos); hover #2E5597; primario suave #E8EEF8. Fondo #F5F7FA; tarjetas #FFFFFF; bordes #E2E8F0; texto #0F172A, secundario #475569, deshabilitado #94A3B8. Éxito #15803D sobre #DCFCE7 · Aviso #B45309 sobre #FEF3C7 · Error #B91C1C sobre #FEE2E2 · Información #1D4ED8 sobre #DBEAFE · Neutro #475569 sobre #F1F5F9.
+TIPOGRAFÍA: Inter. Título de página 24 px semibold; sección 18 px semibold; texto 14 px; tablas 13 px; ayudas 12 px. Números con cifras tabulares y alineados a la derecha. RUC, serie-número y CAR en monoespaciada 13 px. Importes "S/ 12,345.67"; casillas del formulario en soles enteros "61,200"; fechas dd/mm/aaaa; periodo "Agosto 2026".
+REGLA DE TABLAS: importes, RUC, serie-número y CAR NUNCA se parten en dos líneas (nowrap). Las razones sociales usan como máximo 2 líneas, con puntos suspensivos y tooltip.
+ESPACIADO: escala de 4/8 px; padding de tarjetas 24 px; radio 8 px (tarjetas 12 px); sombra suave solo en tarjetas, modales y menús. Iconos de línea estilo Lucide de 18 px, siempre con texto o tooltip.
+LAYOUT: barra lateral fija de 248 px, color #1F3864, con "RER Control" y los ítems Panel del mes, Empresas, Usuarios, Reglas y Auditoría; ítem activo con fondo #2E5597 y una barra blanca de 3 px; abajo "Estudio Contable ABC · Prototipo v1.1". Barra superior blanca de 64 px con: buscador "Buscar empresa por RUC o razón social (Ctrl+K)", selector de periodo "Agosto 2026 ▾", campana con un indicador rojo de 3, "Selector de usuario (demo)" y avatar. Encabezado de página con migas de pan, título, subtítulo gris y acciones a la derecha (un solo botón primario por pantalla). Pie: "Prototipo v1.1 · datos ficticios · no conectado a SUNAT".
+COMPONENTES:
+- Botones Primario, Secundario (borde #CBD5E1), Terciario (solo texto) y Peligro (#B91C1C), de 36 px de alto. Deshabilitado al 50 %, con un tooltip que explica por qué.
+- Chips de periodo: Pendiente (neutro) · Procesado con observaciones (aviso) · En revisión humana (información) · Validado/Aceptado (éxito) · Declarado (verde oscuro #14532D sobre #BBF7D0, con check).
+- Chips de comprobante: Por revisar (información) · Contabilizada (éxito) · Excluida (neutro, fila en gris) · Nuevo en SIRE (información con borde punteado).
+- Chips de empresa: Activa (éxito) · De baja (neutro). Chips de asignación: Titular (primario suave) · Apoyo temporal (aviso).
+- Alertas de comprobante: un icono triangular ámbar o rojo en la columna «Alertas», con un tooltip que explica la alerta (por ejemplo, "Proveedor No Habido en SUNAT · regla C-03 v1.0").
+- Tabla densa: encabezado fijo #F8FAFC en mayúsculas grises de 12 px, filas de 40 px, filas alternas, casillas de selección, barra de acciones masivas que aparece al seleccionar ("3 seleccionados · Contabilizar · Excluir · Eliminar"), totales al pie y paginación "Mostrando 1–8 de 46".
+- Campo bloqueado con candado y el tooltip "Dato de SUNAT: no editable".
+- Modales de 560 px, panel lateral derecho de 480 px, avisos toast abajo a la derecha, banners a todo el ancho y estados vacíos con icono, título, texto y botón. Contraste AA y foco visible.
+
+══════════ 2. USUARIOS DE DEMO (selector de la barra superior) ══════════
+- "Javier Huaraca – Contador y administrador": ve todo; en la barra lateral, Panel, Empresas, Usuarios, Reglas y Auditoría.
+- "Ana Torres – Practicante (titular)": ve solo Panel y Empresas, y solo las 2 empresas de las que es titular.
+- "Luis Ramos – Practicante (apoyo)": titular de 2 empresas y además apoyo temporal en Bodega San Martín Demo SAC; ve 3 empresas; la de apoyo lleva el chip "Apoyo temporal".
+Lo que un usuario no puede hacer aparece deshabilitado, con un tooltip (por ejemplo, "Solo el contador puede validar el periodo").
+
+══════════ 3. PANTALLAS Y CONTENIDO DE EJEMPLO ══════════
+
+P1. INICIO DE SESIÓN (sin barra lateral). A la izquierda, un panel #1F3864 con "RER Control" y "Compras, ventas y declaración mensual RER". A la derecha, una tarjeta con Correo, Contraseña, "¿Olvidaste tu contraseña?" y "Ingresar".
+Variantes: P1-b, código de 6 dígitos (para el contador); P1-c, banner rojo "Cuenta bloqueada por 15 minutos tras 5 intentos fallidos". Debajo, el enlace "Entrar sin credenciales (demo)".
+
+P2. PANEL DEL MES · Agosto 2026. Subtítulo "Avance de la declaración mensual de las empresas activas".
+Banner informativo: "Setiembre 2026 se creó automáticamente el 01/09/2026 para las 6 empresas activas."
+KPI: Empresas activas 6 · Pendientes 1 · Con observaciones 2 · En revisión 1 · Validadas 1 · Declaradas 1.
+Tabla (columnas: RUC | Razón social | Titular | Apoyo | Estado | Compras contab. / excluidas | Ventas contab. | IGV a pagar | Renta | Vence | Alertas):
+20999000011 | Bodega San Martín Demo SAC | Ana Torres | Luis Ramos (desde 15/09) | En revisión humana | 38 / 8 | 38 | S/ 2,823.00 | S/ 918.00 | 17/09/2026 ("en 2 días", en rojo) | —
+20999000022 | Ferretería El Progreso Demo EIRL | Ana Torres | — | Procesado con observaciones | 61 / 4 (+5 por revisar) | 47 | S/ 4,120.00 | S/ 1,365.00 | 18/09/2026 | 2
+20999000033 | Distribuidora Andina Demo SAC | Luis Ramos | — | Procesado con observaciones | 410 / 31 | 171 | S/ 18,402.00 | S/ 6,211.00 | 19/09/2026 | —
+20999000044 | Transportes Ruta Sur Demo SRL | Luis Ramos | — | Pendiente | 0 / 0 | 0 | — | — | 22/09/2026 | —
+10999000055 | Panadería La Espiga Demo EIRL | Carla Díaz | — | Validado/Aceptado | 31 / 2 | 27 | S/ 1,086.00 | S/ 402.00 | 23/09/2026 | —
+20999000066 | Servicios Gráficos Lima Demo SAC | Carla Díaz | — | Declarado | 36 / 1 | 28 | S/ 1,530.00 | S/ 540.00 | 24/09/2026 | —
+Clic en una fila → P4. Filtros por estado, titular y "Con apoyo temporal".
+
+P3. EMPRESAS (antes «Clientes»).
+P3-a Lista. Filtro "Activas / De baja / Todas" (por defecto, Activas). Columnas: RUC | Razón social | Régimen (chip RER) | Titular | Apoyo | Credenciales SIRE (chip "Configuradas" o "No configuradas") | Estado (Activa / De baja) | Último periodo. Botón primario "Nueva empresa" (solo para el contador y administrador).
+Con el filtro "De baja" aparece: 20999000077 | Librería Central Demo SAC | — | — | De baja desde 31/07/2026 (motivo: Dejó de ser cliente).
+P3-b Ficha "Bodega San Martín Demo SAC". Tarjeta de datos: RUC 20999000011, domicilio "Av. Los Olivos 123, San Martín de Porres, Lima", régimen RER.
+Tarjeta "Asignación":
+- Titular: Ana Torres (desde 01/03/2026).
+- Apoyo temporal: Luis Ramos (desde 15/09/2026 · motivo: "Ana con descanso médico").
+- Botones: "Asignar apoyo", "Retirar apoyo" y "Hacer titular al apoyo".
+- Nota gris: "Lo que hizo cada practicante se conserva con su nombre en la trazabilidad."
+Tarjeta "Credenciales SIRE": "Configuradas el 02/09/2026 por Javier Huaraca · último uso 18/09/2026 09:14". Texto: "Por seguridad, las credenciales nunca se muestran. Solo puedes reemplazarlas." Botón "Reemplazar credenciales" (solo el contador y administrador), que abre un modal con client_id, client_secret, usuario SOL y clave SOL (campos de contraseña), la casilla "Confirmo que el cliente autorizó este acceso" y el aviso "Se pedirá tu código de verificación".
+Menú "Acciones": Editar datos · Dar de baja · Eliminar definitivamente (deshabilitado, con el tooltip "Disponible cuando venza el plazo de conservación tributaria").
+Modal "Dar de baja a Bodega San Martín Demo SAC":
+- Texto: "La empresa dejará de aparecer en el panel y en las búsquedas, se quitarán sus asignaciones y se borrarán sus credenciales SIRE. Su historial se conserva solo para consulta."
+- Motivo obligatorio (Dejó de ser cliente / Cambió de régimen / Otro) y fecha de baja.
+- Botones [Cancelar] y [Dar de baja] (peligro).
+Variante "Librería Central Demo SAC": banner gris "Empresa dada de baja el 31/07/2026 · solo consulta", botón "Reactivar" y el resto deshabilitado.
+Historial de periodos: Julio 2026 Declarado (12/08/2026, orden 0187-2026) · Agosto 2026 En revisión humana · Setiembre 2026 Pendiente (creado automáticamente).
+
+P4. ESPACIO DE TRABAJO DE LA EMPRESA Y EL PERIODO. Encabezado fijo:
+- "Bodega San Martín Demo SAC", RUC 20999000011 y los chips "Agosto 2026" y "En revisión humana".
+- "Titular: Ana Torres · Apoyo: Luis Ramos".
+- El enlace "Ver trazabilidad" y un selector pequeño "Escenario (demo): Revisado · Con pendientes · Sin datos".
+Stepper de 6 pasos: 1 Obtener datos · 2 Compras · 3 Ventas · 4 Resúmenes · 5 Liquidación y comparación · 6 Validación. IMPORTANTE: al hacer clic en un paso solo se resalta el paso que se está viendo; el estado de cada paso no cambia. En el escenario "Revisado", los pasos 1 a 5 aparecen completados (✓) y el 6 como actual.
+
+P4.1 OBTENER DATOS.
+- Tarjeta "SIRE (API)": estado "SIRE disponible · verificado hace 2 min" (punto verde), el botón primario "Traer propuestas de SIRE (compras y ventas)" y el interruptor "Simular SIRE caído (demo)".
+- Tarjeta "Importar archivo .txt / .csv": zona de arrastre y selector "Compras (RCE) / Ventas (RVIE)".
+- Variante con SIRE caído: punto rojo "SIRE no responde · 3 intentos" y el banner "Puedes continuar importando el archivo descargado del portal SUNAT; el resultado será el mismo".
+- Al pulsar "Traer propuestas de SIRE", se abre el modal "Resultado de la sincronización con SIRE · Compras Agosto 2026":
+  "La propuesta de SIRE trae 41 comprobantes.
+   • 39 siguen en SIRE y conservan su estado (contabilizado o excluido).
+   • 2 son nuevos y llegan como «Por revisar».
+   • 5 ya no figuran en SIRE y pasan a Excluidos con el motivo «Excluido en SIRE (ya no figura en la propuesta del 18/09/2026)».
+   Total en el sistema: 46 comprobantes."
+  Botones [Cancelar] y [Aplicar sincronización].
+- Historial de lotes (columnas: Fecha y hora | Usuario | Origen | Registro | Comprobantes | Nuevos | Pasaron a excluidos | Estado):
+  18/09/2026 09:14 | Luis Ramos | API | RCE | 41 | 2 | 5 | Aplicado
+  12/09/2026 16:40 | Ana Torres | API | RCE | 44 | 44 | 0 | Aplicado
+  18/09/2026 09:15 | Luis Ramos | API | RVIE | 39 | 0 | 0 | Aplicado
+
+P4.2 COMPRAS. Arriba, chips de filtro con conteo: Todas 46 · Por revisar 0 · Contabilizadas 38 · Excluidas 8. También: búsqueda, filtro de alertas, "Mostrar campos ocultos del SIRE" y el botón "Exportar a Excel ▾" (Compras contabilizadas / Compras excluidas / Todas). Una nota pequeña: "Decide con el cliente qué compras son válidas. Si no estás seguro, usa Excluir: se puede revertir."
+Tabla (columnas: ☐ | CAR | RUC proveedor | Razón social | Tipo | Serie-Número | Emisión | Base imponible | IGV | No gravado | Total S/ | Moneda / TC | Estado | Motivo de exclusión | Alertas | Acciones):
+1. 2099912345101F001000004512 | 20999123451 | Comercial Norte Demo SAC | 01 | F001-004512 | 03/08/2026 | 1,250.00 | 225.00 | 0.00 | 1,475.00 | PEN | Excluida | "Proveedor No Habido; el cliente confirmó que no es un gasto del negocio" | 🔺 C-03
+2. 2099912345201E001000000231 | 20999123452 | Importaciones Pacífico Demo SAC | 01 | E001-000231 | 05/08/2026 | 3,000.00 | 540.00 | 0.00 | 3,540.00 | USD 3.761 | Contabilizada | — | ⚠ tipo de cambio
+3. 2099912345301F002000000087 | 20999123453 | Tecnología Integral Demo SAC | 01 | F002-000087 | 08/08/2026 | 8,400.00 | 1,512.00 | 0.00 | 9,912.00 | PEN | Contabilizada | — | ⚠ monto inusual
+4. 2099912345501F003000010254 | 20999123455 | Distribuidora Lima Demo SAC | 01 | F003-010254 | 10/08/2026 | 5,620.00 | 1,011.60 | 0.00 | 6,631.60 | PEN | Contabilizada | — | —
+5. 2099912345901FB01000063879 | 20999123459 | Grifo El Sol Demo EIRL | 01 | FB01-063879 | 11/08/2026 | 84.75 | 15.25 | 0.00 | 100.00 | PEN | Excluida | "Combustible de un vehículo que no está a nombre de la empresa" | —
+6. 2099912345601F001000022871 | 20999123456 | Abarrotes Mayoristas Demo SAC | 01 | F001-022871 | 12/08/2026 | 4,180.00 | 752.40 | 0.00 | 4,932.40 | PEN | Excluida | "Excluido en SIRE (ya no figura en la propuesta del 18/09/2026)" | —
+7. 2099912345701F004000000912 | 20999123457 | Envases del Sur Demo EIRL | 01 | F004-000912 | 15/08/2026 | 2,310.00 | 415.80 | 0.00 | 2,725.80 | PEN | Contabilizada | — | —
+8. 0000000000053235202617946205 | — | Envíos Globales Courier (no domiciliado) | 53 | 235-2026-17946205 | 24/08/2026 | 0.00 | 0.00 | 1,378.98 | 1,378.98 | USD 404.63 × 3.408 | Contabilizada (no gravada) | — | ⚠ importación: asigna proveedor o agencia de aduanas
+- La columna Acciones de cada fila tiene un menú con: Contabilizar · Excluir (abre un modal con el motivo obligatorio) · Volver a "Por revisar" · Eliminar.
+- Las filas excluidas se ven en gris, sin tachar.
+- Pie con dos líneas:
+  "Contabilizadas (38): Base S/ 42,350.00 · IGV S/ 7,622.94 · No gravado S/ 1,378.98 · Total S/ 51,351.92"
+  "Excluidas (8): Total S/ 12,786.40 — no entran a la declaración".
+- Escenario "Con pendientes": las filas 3, 4 y 7 aparecen como "Por revisar" (las 4 y 7 con el chip "Nuevo en SIRE"), el chip «Por revisar» muestra 3, y un banner ámbar dice "Quedan 3 compras por revisar antes de pasar a Resúmenes".
+- Modal ELIMINAR, que aparece al elegir Eliminar en la fila 6:
+  Título: "Eliminar comprobante". Texto: "¿Eliminar el comprobante F001-022871 de Abarrotes Mayoristas Demo SAC (S/ 4,932.40)? Se eliminará del sistema por completo: sus datos, su estado y sus comentarios. Solo podrás recuperarlo volviendo a traerlo de SIRE, si todavía figura en SUNAT. Si no estás seguro, usa Excluir."
+  Botones [Cancelar], [Excluir en su lugar] y [Eliminar definitivamente] (peligro).
+- Panel lateral de detalle (clic en una fila): todos los campos del SIRE, el CAR, el lote de origen, las alertas con regla y versión, el historial de estados con usuario, fecha y motivo (por ejemplo, "12/09 Ana Torres: Por revisar → Contabilizada · 18/09 Luis Ramos: añadió glosa"), y los campos editables Glosa, Centro de costo y Clasificación.
+
+P4.3 VENTAS. Chips: Todas 39 · Contabilizadas 38 · Excluidas 1. Botón "Seleccionar todo → Contabilizar" y una nota "Todas las ventas llegan para contabilizar. Desmarca solo una venta que no sea de la empresa." Mismas columnas que Compras (RUC/DNI del cliente).
+Incluye: la fila excluida "03 EB01-000131 · Cliente varios · S/ 236.00 · Excluida · motivo: «Venta que no corresponde a la empresa (aparece en SIRE por error)»" y una nota de crédito "07 FC01-000004 · referencia F001-000110", con un icono de enlace.
+Pie: "Contabilizadas (38): Base S/ 61,200.00 · IGV S/ 11,016.08 · Total S/ 72,216.08". Botón "Exportar a Excel".
+
+P4.4 RESÚMENES (dos tarjetas, con el formato del Excel del contador).
+Resumen de compras (columnas No gravadas | Gravadas | IGV | Total):
+- Internas 18 %: 0.00 | 42,350.00 | 7,622.94 | 49,972.94
+- Internas 10 % (Ley 31556): 0.00 | 0.00 | 0.00 | 0.00
+- Importaciones: 1,378.98 | 0.00 | 0.00 | 1,378.98
+- TOTAL COMPRAS: 1,378.98 | 42,350.00 | 7,622.94 | 51,351.92
+Resumen de ventas:
+- Ventas gravadas: 0.00 | 61,200.00 | 11,016.08 | 72,216.08
+- Descuentos con NC: 0.00 | 0.00 | 0.00 | 0.00
+- TOTAL VENTAS: 0.00 | 61,200.00 | 11,016.08 | 72,216.08
+Botón "Exportar resúmenes a Excel".
+
+P4.5 LIQUIDACIÓN Y COMPARACIÓN (Formulario Virtual 621). Montos del formulario en soles enteros.
+Tarjeta "IGV" (columnas Casilla | Concepto | Base | Tributo):
+- 100/101 | Ventas netas gravadas | 61,200 | 11,016
+- 107/108 | Compras netas destinadas a ventas gravadas | 42,350 | 7,623
+- 120 | Compras internas no gravadas (importación courier) | 1,379 | —
+- 140 | Impuesto resultante (101 − 108) | | 3,393
+- 145 | Saldo a favor del periodo anterior · chip "arrastrado de Julio 2026" · editable con motivo | | 450
+- 184 | Tributo a pagar o saldo a favor (140 − 145) | | 2,943
+- 171 | (−) Percepciones del periodo · campo editable | | 120
+- 168 · 179 · 176 · 185 | Percepciones y retenciones de periodos anteriores, retenciones del periodo y pagos previos · campos editables | | 0
+- 188 / 189 | Total deuda tributaria IGV / Importe a pagar | | 2,823
+Nota informativa en gris: "IGV de los comprobantes: S/ 7,622.94 · IGV del formulario (casilla 108): 7,623. La diferencia es por el redondeo del formulario y no es una discrepancia."
+Tarjeta "Renta RER":
+- 301 | Ingresos netos | 61,200
+- 312 | Renta (1.5 %) | 918
+- 304 | Tributo a pagar | 918
+Total a pagar del mes, en grande: S/ 3,741 (IGV 2,823 + Renta 918).
+Tabla "Comparación con SUNAT" (columnas Casilla | Sistema | Valor en el formulario de SUNAT (editable) | Diferencia | Resultado): 100, 101, 107, 108, 140, 145, 184, 171, 188, 301 y 312, todas iguales y con "✓ Coincide".
+Variante de discrepancia: la casilla 145 muestra Sistema 450 y SUNAT 0, con "✕ Discrepancia crítica: el saldo a favor arrastrado no coincide con SUNAT", y el banner rojo "No se puede validar el periodo hasta resolverlo". Botón primario "Registrar comparación".
+
+P4.6 VALIDACIÓN. Resumen: compras 38 contabilizadas / 8 excluidas, ventas 38 / 1, IGV S/ 2,823, Renta S/ 918, total S/ 3,741.
+Lista de verificación con checks: Datos traídos de SIRE · Sin compras por revisar · Ventas revisadas · Resúmenes generados · Comparación registrada sin discrepancias críticas.
+Acciones según el usuario:
+- Practicante (titular o apoyo): "Enviar a revisión del contador".
+- Contador y administrador:
+  - "Validar periodo" (primario);
+  - "Devolver con observaciones" (motivo obligatorio);
+  - "Marcar como declarado" (modal con la casilla "Confirmo que presenté el Formulario Virtual 621 en SUNAT" y el campo opcional "Número de orden");
+  - "Reabrir periodo" (motivo obligatorio, con el aviso "Si cambia la casilla 184, cambiará el saldo arrastrado a Setiembre 2026");
+  - "Exportar todo a Excel".
+
+P5. TRAZABILIDAD de la empresa y el periodo. Línea de tiempo con usuario, fecha y hora:
+12/09 16:40 Ana Torres · Trajo de SIRE 44 compras
+12/09 17:20 Ana Torres · Contabilizó 36 compras (acción masiva)
+12/09 17:31 Ana Torres · Excluyó FB01-063879: «Combustible de un vehículo que no está a nombre de la empresa»
+15/09 08:00 Javier Huaraca · Asignó a Luis Ramos como apoyo temporal (motivo: descanso médico de Ana Torres)
+18/09 09:14 Luis Ramos · Sincronizó con SIRE: 2 nuevas, 5 pasaron a Excluidas
+18/09 10:05 Luis Ramos · Eliminó el comprobante F001-000777 de Proveedor Demo SAC (S/ 59.00) · CAR 2099912345801F001000000777
+18/09 12:05 Luis Ramos · Registró la comparación con SUNAT: sin discrepancias
+18/09 12:06 Luis Ramos · Envió a revisión del contador
+Filtros por tipo de evento y por usuario; botón "Exportar".
+
+P6. USUARIOS (solo el contador y administrador). Columnas: Nombre | Correo | Roles | 2FA | Titular de | Apoyo en | Estado | Acciones.
+Javier Huaraca | Contador · Administrador | Sí | — | — | Activo
+Ana Torres | Practicante | No | 2 empresas | — | Activo
+Luis Ramos | Practicante | No | 2 empresas | Bodega San Martín | Activo
+Carla Díaz | Practicante | No | 2 empresas | — | Activo
+Acciones:
+- "Asignar empresas": panel lateral con la lista de empresas activas y casillas de selección; las que ya tienen titular muestran "Titular: Ana Torres" y, al marcarlas, avisan "Se cambiará el titular".
+- "Desactivar": modal "Ana Torres es titular de 2 empresas. Reasígnalas antes de desactivarla", con un selector del nuevo titular.
+Botón "Nuevo usuario": modal con nombre, correo, roles (casillas Practicante, Contador, Administrador) y contraseña temporal.
+
+P7. REGLAS. Lista de reglas que generan ALERTAS (no deciden): C-01 Duplicado · C-02 Posible gasto personal · C-03 Proveedor No Habido · C-04 IGV distinto del 18 % · C-05 Fecha fuera del periodo · C-06 Tipo de cambio · C-07 Monto inusual · C-08 Importación (DUA tipo 50 o courier tipo 53) · C-09 IGV 10 % (Ley 31556) · V-01 Anulado · V-02 Salto de correlativo · V-03 IGV distinto del 18 % · V-04 Nota de crédito sin origen o mayor al original.
+Todas en v1.0, vigentes desde el 01/07/2026. Columnas: código, nombre, registro, qué revisa, versión, vigencia y estado. Una fila extra en borrador: "C-04 v1.1 (tolerancia S/ 0.10 → S/ 0.50)" con el botón "Activar" (el sistema pide un motivo).
+
+P8. AUDITORÍA (contador y administrador). Bitácora de solo lectura, con filtros. Ejemplos:
+- ingreso correcto;
+- ingreso fallido (3/5);
+- acción denegada: Luis Ramos intentó "Validar periodo";
+- uso de credencial SIRE;
+- asignación de apoyo temporal;
+- baja de empresa: Librería Central Demo SAC, motivo «Dejó de ser cliente»;
+- comprobante eliminado, con CAR, RUC, serie-número e importe.
+
+══════════ 4. ESTADOS ESPECIALES ══════════
+- Escenario "Sin datos" del espacio de trabajo: estado vacío "Aún no hay comprobantes para Agosto 2026. Tráelos desde SIRE o importa el archivo", con el botón "Ir a Obtener datos".
+- Filas esqueleto mientras carga.
+- Toast tras sincronizar: "Sincronización aplicada: 2 nuevas, 5 pasaron a Excluidas".
+- Pantalla "No tienes acceso a esta empresa" (por ejemplo, Ana entrando a una empresa de Carla).
+
+══════════ 5. RESPONSIVE Y TEXTOS ══════════
+- Desktop de 1366 a 1920 px como diseño principal.
+- En tablet, la barra lateral se colapsa a iconos y las tablas tienen scroll horizontal con la primera columna fija.
+- Vocabulario contable: comprobante, contabilizar, excluir, periodo, RUC, CAR, base imponible, IGV, casilla, declarar.
+- Nunca uses términos técnicos como "registro creado", "entidad", "null" o "error 500".
+
+NO HAGAS: lógica real de cálculo, conexión con SUNAT, envío de correos ni registro público de usuarios. Solo el diseño navegable con los datos de este prompt.

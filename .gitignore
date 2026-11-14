@@ -1,5 +1,11 @@
+.env
+.env.*
+!.env.example
 node_modules/
 dist/
 coverage/
-.env
 *.log
+*.pdf
+*.PDF
+.~lock.*
+~$*
