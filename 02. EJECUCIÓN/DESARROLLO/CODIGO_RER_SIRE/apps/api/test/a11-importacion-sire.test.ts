@@ -180,6 +180,50 @@ describe('sincronización por CAR (RF-22)', () => {
     ]);
   });
 
+  it('el resumen previo lista los que salen; una fila editada o dañada no deja su comprobante como «Excluido en SIRE»', async () => {
+    const e = await escenario();
+    await e.aplicar((await e.subir('COMPRA', archivo('COMPRAS_RCE_202609_anonimizado.csv', e.empresa.ruc))).body.loteId).expect(201);
+    const cab = archivo('COMPRAS_RCE_202609_anonimizado.csv', e.empresa.ruc).toString('utf8').replace(/^\uFEFF/, '').split('\n')[0].split(',');
+    const col = (n: string) => cab.indexOf(n);
+    const editado = archivo('COMPRAS_RCE_202609_anonimizado.csv', e.empresa.ruc, (ls) => {
+      const fila2 = ls[1].split(',');
+      fila2[col('Serie del CDP')] = 'F999';
+      const fila3 = ls[2].split(',');
+      fila3[col('Total CP')] = '';
+      return [ls[0], fila2.join(','), fila3.join(','), ...ls.slice(3, ls.length - 1)];
+    });
+    const previa = await e.subir('COMPRA', editado);
+    expect(previa.body.filasRechazadas).toBe(2);
+    expect(previa.body.errores.map((x: { mensaje: string }) => x.mensaje)).toEqual([
+      expect.stringMatching(/no coinciden con el CAR de SUNAT/), expect.stringMatching(/falta el total/),
+    ]);
+    expect(previa.body.excluidosSire).toBe(1);
+    expect(previa.body.cambios.cargados).toBe(38);
+    expect(previa.body.cambios.salen).toHaveLength(1);
+    expect(previa.body.cambios.conError.map((x: { fila: number }) => x.fila)).toEqual([2, 3]);
+    await e.aplicar(previa.body.loteId).expect(201);
+    expect(await estados(e.empresa.id, 'COMPRA')).toEqual([{ estado_revision: 'EXCLUIDA', n: 1 }, { estado_revision: 'POR_REVISAR', n: 37 }]);
+  });
+
+  it('acepta el archivo abierto y guardado en Excel (punto y coma, tipo sin cero, fecha d/mm y fila de totales)', async () => {
+    const e = await escenario();
+    const excel = archivo('COMPRAS_RCE_202609_anonimizado.csv', e.empresa.ruc, (ls) => {
+      const cab = ls[0].replace(/^\uFEFF/, '').split(',');
+      const filas = ls.map((l, i) => {
+        const c = l.split(',');
+        if (i > 0) {
+          c[cab.indexOf('Tipo CP/Doc.')] = String(Number(c[cab.indexOf('Tipo CP/Doc.')]));
+          c[cab.indexOf('Fecha de emisión')] = c[cab.indexOf('Fecha de emisión')].replace(/^0/, '');
+        }
+        return c.join(';');
+      });
+      return [...filas, cab.map((n) => (n === 'Total CP' ? '9999.99' : '')).join(';')];
+    });
+    const previa = await e.subir('COMPRA', Buffer.from(excel.toString('utf8').replace(/\n/g, '\r\n')));
+    expect(previa.body).toMatchObject({ filasLeidas: 38, filasRechazadas: 0, nuevos: 38 });
+    expect(previa.body.avisos).toHaveLength(1);
+  });
+
   it('F06-03: cancelar en el resumen previo no cambia ningún comprobante', async () => {
     const e = await escenario();
     const previa = await e.subir('VENTA', archivo('VENTAS_RVIE_202609_anonimizado.csv', e.empresa.ruc));

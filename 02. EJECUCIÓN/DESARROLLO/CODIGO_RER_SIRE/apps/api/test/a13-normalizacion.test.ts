@@ -3,7 +3,7 @@
 import { INestApplication } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { crearApp, crearEmpresa, crearUsuario, ingresar, rucAleatorio, sql } from './apoyo';
+import { conCar, crearApp, crearEmpresa, crearUsuario, ingresar, rucAleatorio, sql } from './apoyo';
 
 let app: INestApplication;
 let adminId: string;
@@ -34,7 +34,7 @@ async function cargar(registro: 'COMPRA' | 'VENTA', filas: (ruc: string) => stri
   const cab = registro === 'COMPRA' ? CAB_COMPRAS : CAB_VENTAS;
   const contenido = Buffer.from([cab.join(','), ...filas(empresa.ruc)].join('\n'));
   const previa = await s.con('post', `${base}/importaciones`).field('registro', registro).attach('archivo', contenido, 'propuesta.csv');
-  expect(previa.body.filasRechazadas).toBe(0);
+  expect(previa.body.errores).toEqual([]);
   await s.con('post', `${base}/importaciones/${previa.body.loteId}/aplicacion`).expect(201);
   const consulta = async (serie: string, numero: string) =>
     (await sql(`SELECT * FROM comprobante WHERE cliente_id = $1 AND serie = $2 AND numero = $3`, [empresa.id, serie, numero]))[0];
@@ -42,9 +42,9 @@ async function cargar(registro: 'COMPRA' | 'VENTA', filas: (ruc: string) => stri
 }
 
 const compra = (ruc: string, v: Record<string, string>) =>
-  fila(CAB_COMPRAS, { RUC: ruc, 'Apellidos y Nombres o Razón social': 'DEMO', Periodo: '202609', 'Fecha de emisión': '10/09/2026', Moneda: 'PEN', 'Tipo de Cambio': '1.000', 'Tipo Doc Identidad': '6', 'Est. Comp.': '1', ...v });
+  fila(CAB_COMPRAS, conCar('COMPRA', ruc, { RUC: ruc, 'Apellidos y Nombres o Razón social': 'DEMO', Periodo: '202609', 'Fecha de emisión': '10/09/2026', Moneda: 'PEN', 'Tipo de Cambio': '1.000', 'Tipo Doc Identidad': '6', 'Est. Comp.': '1', ...v }));
 const venta = (ruc: string, v: Record<string, string>) =>
-  fila(CAB_VENTAS, { Ruc: ruc, 'Razon Social': 'DEMO', Periodo: '202609', 'Fecha de emisión': '10/09/2026', Moneda: 'PEN', 'Tipo Cambio': '1.000', 'Est. Comp': '1', ...v });
+  fila(CAB_VENTAS, conCar('VENTA', ruc, { Ruc: ruc, 'Razon Social': 'DEMO', Periodo: '202609', 'Fecha de emisión': '10/09/2026', Moneda: 'PEN', 'Tipo Cambio': '1.000', 'Est. Comp': '1', ...v }));
 
 describe('compras normalizadas', () => {
   const proveedor = rucAleatorio();
@@ -65,7 +65,7 @@ describe('compras normalizadas', () => {
 
     const ficha = await s.con('get', `${base}/comprobantes/${nota.id}`);
     expect(ficha.body).toMatchObject({ tipoNombre: 'Nota de crédito', referencia: { serie: 'F001', numero: '120' }, lote: { origen: 'ARCHIVO', archivo: 'propuesta.csv' } });
-    expect(ficha.body.datosOrigen['CAR SUNAT']).toBe('C2');
+    expect(ficha.body.datosOrigen['CAR SUNAT']).toMatch(/^\d{11}07F0010000000009$/);
     const lista = await s.con('get', `${base}/comprobantes?registro=COMPRA`);
     expect(lista.body.filas.map((f: { tipoNombre: string }) => f.tipoNombre).sort()).toEqual(['Factura', 'Nota de crédito']);
     expect(lista.body.totales).toEqual({ cantidad: 2, importes: expect.objectContaining({ 'BI Gravado DG': 900, 'IGV / IPM DG': 162, 'BI Gravado DGNG': 100, 'Total CP': 1180 }) });

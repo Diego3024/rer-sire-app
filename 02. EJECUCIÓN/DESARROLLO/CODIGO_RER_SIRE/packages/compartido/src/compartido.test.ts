@@ -38,11 +38,12 @@ test('periodo: nombre y mes que se abre el día 1', () => {
 import { aCentimos, ErrorArchivoSire, leerArchivoSire } from './sire';
 
 const CAB_VENTAS = 'Ruc,Razon Social,Periodo,CAR SUNAT,Fecha de emisión,Fecha Vcto/Pago,Tipo CP/Doc.,Serie del CDP,Nro CP o Doc. Nro Inicial (Rango),Nro Final (Rango),Tipo Doc Identidad,Nro Doc Identidad,Apellidos Nombres/ Razón Social,Valor Facturado Exportación,BI Gravada,Dscto BI,IGV / IPM,Dscto IGV / IPM,Mto Exonerado,Mto Inafecto,ISC,BI Grav IVAP,IVAP,ICBPER,Otros Tributos,Total CP,Moneda,Tipo Cambio,Fecha Emisión Doc Modificado,Tipo CP Modificado,Serie CP Modificado,Nro CP Modificado,ID Proyecto Operadores Atribución,Tipo de Nota,Est. Comp,Valor FOB Embarcado,Valor OP Gratuitas,Tipo Operación,DAM / CP,CLU';
-const venta = (car: string, fecha = '02/09/2026', total = '500', bi = '423.73', igv = '76.27') =>
-  `20999000011,DEMO,202609,${car},${fecha},,03,EB01,34,,-,-,CLIENTE,0,${bi},0,${igv},0,0,0,0,0,0,0,0,${total},PEN,1.000,,,,,,,1,0,0,0101,,`;
+const carVenta = (numero: string) => `2099900001103EB01${numero.padStart(10, '0')}`;
+const venta = (numero: string, fecha = '02/09/2026', total = '500', bi = '423.73', igv = '76.27', car = carVenta(numero)) =>
+  `20999000011,DEMO,202609,${car},${fecha},,03,EB01,${numero},,-,-,CLIENTE,0,${bi},0,${igv},0,0,0,0,0,0,0,0,${total},PEN,1.000,,,,,,,1,0,0,0101,,`;
 
 test('SIRE: lee ventas CSV con BOM y convierte a céntimos', () => {
-  const l = leerArchivoSire(`﻿${CAB_VENTAS}\n${venta('A1')}\n${venta('A2', '04/09/2026', '100.01', '84.75', '15.26')}\n`);
+  const l = leerArchivoSire(`﻿${CAB_VENTAS}\n${venta('1')}\n${venta('2', '04/09/2026', '100.01', '84.75', '15.26')}\n`);
   assert.equal(l.registro, 'VENTA');
   assert.equal(l.formato, 'CSV');
   assert.equal(l.ruc, '20999000011');
@@ -54,22 +55,75 @@ test('SIRE: lee ventas CSV con BOM y convierte a céntimos', () => {
 });
 
 test('SIRE: el mismo contenido separado por | se lee igual (TXT)', () => {
-  const txt = [CAB_VENTAS, venta('A1')].map((x) => x.replace(/,/g, '|')).join('\n');
+  const txt = [CAB_VENTAS, venta('1')].map((x) => x.replace(/,/g, '|')).join('\n');
   const l = leerArchivoSire(txt);
   assert.equal(l.formato, 'TXT');
   assert.equal(l.comprobantes[0].baseGravada, 42373);
 });
 
-test('SIRE: filas inválidas van al reporte y el resto se carga', () => {
-  const l = leerArchivoSire([CAB_VENTAS, venta('A1'), venta('A1'), venta('A3', '31/02/2026'), venta(''), venta('A5', '05/09/2026', 'abc')].join('\n'));
+test('SIRE: filas inválidas van al reporte (con su CAR) y el resto se carga', () => {
+  const l = leerArchivoSire([CAB_VENTAS, venta('1'), venta('1'), venta('3', '31/02/2026'), venta('4', undefined, undefined, undefined, undefined, ''), venta('5', '05/09/2026', 'abc')].join('\n'));
   assert.equal(l.filasLeidas, 5);
   assert.equal(l.comprobantes.length, 1);
   assert.deepEqual(l.errores.map((e) => e.fila), [3, 4, 5, 6]);
+  assert.equal(l.errores[1].car, carVenta('3'));
+  assert.equal(l.errores[2].car, undefined);
 });
 
 test('SIRE: formato desconocido y varias empresas se rechazan', () => {
   assert.throws(() => leerArchivoSire('a,b,c\n1,2,3'), ErrorArchivoSire);
-  assert.throws(() => leerArchivoSire([CAB_VENTAS, venta('A1'), venta('A2').replace('20999000011', '20999000020')].join('\n')), ErrorArchivoSire);
+  const otra = venta('2').replace('20999000011', '20999000020').replace(carVenta('2'), `2099900002003EB01${'2'.padStart(10, '0')}`);
+  assert.throws(() => leerArchivoSire([CAB_VENTAS, venta('1'), otra].join('\n')), ErrorArchivoSire);
+});
+
+test('SIRE: una fila editada (serie, número o RUC distinto del CAR) no se carga', () => {
+  const editada = venta('7').replace(',EB01,7,', ',EB02,7,');
+  const l = leerArchivoSire([CAB_VENTAS, venta('1'), editada].join('\n'));
+  assert.equal(l.comprobantes.length, 1);
+  assert.match(l.errores[0].mensaje, /no coinciden con el CAR de SUNAT/);
+});
+
+test('SIRE: el total que no cuadra o que falta, y la moneda borrada con tipo de cambio, se rechazan', () => {
+  const sinBase = venta('1', undefined, '500', '0');
+  const sinTotal = venta('2', undefined, '');
+  const sinMoneda = venta('3').replace(',PEN,1.000,', ',,3.442,');
+  const l = leerArchivoSire([CAB_VENTAS, sinBase, sinTotal, sinMoneda, venta('4')].join('\n'));
+  assert.equal(l.comprobantes.length, 1);
+  assert.match(l.errores[0].mensaje, /no cuadra con la suma de sus importes/);
+  assert.match(l.errores[1].mensaje, /falta el total/);
+  assert.match(l.errores[2].mensaje, /falta la moneda/);
+});
+
+test('SIRE: sin la columna Moneda o sin RUC propio no se carga', () => {
+  const sinColumna = [CAB_VENTAS, venta('1')].map((x) => x.split(',').filter((_, i) => i !== 26).join(','));
+  assert.throws(() => leerArchivoSire(sinColumna.join('\n')), /falta la columna «Moneda»/);
+  const sinRuc = venta('1').replace(/^20999000011,/, ',');
+  assert.match(leerArchivoSire([CAB_VENTAS, sinRuc].join('\n')).errores[0].mensaje, /falta el RUC de la empresa/);
+});
+
+test('SIRE: acepta el CSV guardado por Excel (punto y coma, coma decimal, ceros perdidos, fecha d/mm, fila de totales)', () => {
+  const excel = (x: string) => x.split(',').join(';');
+  const fila = venta('8', '5/09/2026', 'TOTAL', 'BASE', 'IGV').split(',');
+  fila[6] = '3';
+  const conImportes = fila.join(';').replace('TOTAL', '1.180,50').replace('BASE', '1.000,42').replace(';IGV;', ';180,08;');
+  const totales = ';;;;;;;;;;;;;0;1000.42;0;180.08;0;0;0;0;0;0;0;0;1180.50;;;;;;;;;;;;;';
+  const l = leerArchivoSire([excel(CAB_VENTAS), conImportes, totales].join('\r\n'));
+  assert.equal(l.errores.length, 0);
+  assert.equal(l.comprobantes[0].tipoComprobante, '03');
+  assert.equal(l.comprobantes[0].fechaEmision, '2026-09-05');
+  assert.equal(l.comprobantes[0].total, 118050);
+  assert.equal(l.avisos.length, 1);
+  assert.match(l.avisos[0].mensaje, /fila de totales/);
+});
+
+test('SIRE: un CAR o un RUC que Excel dejó en notación científica se recupera si coincide; si no, se explica', () => {
+  const car = `2099900001103000100${'9'.padStart(8, '0')}`;
+  const numerico = venta('9', undefined, undefined, undefined, undefined, '2.09990E+26').replace(',EB01,', ',1,');
+  const l = leerArchivoSire([CAB_VENTAS, numerico].join('\n'));
+  assert.equal(l.comprobantes[0]?.car, car);
+  assert.equal(l.comprobantes[0].serie, '0001');
+  const mal = venta('9', undefined, undefined, undefined, undefined, '3.1E+26').replace(',EB01,', ',1,');
+  assert.match(leerArchivoSire([CAB_VENTAS, mal].join('\n')).errores[0].mensaje, /notación científica/);
 });
 
 test('céntimos sin errores de redondeo', () => {
@@ -77,4 +131,7 @@ test('céntimos sin errores de redondeo', () => {
   assert.equal(aCentimos('1,378.98'), 137898);
   assert.equal(aCentimos('-4.80'), -480);
   assert.equal(aCentimos(''), 0);
+  assert.equal(aCentimos('1.234,56', true), 123456);
+  assert.equal(aCentimos('12,5', true), 1250);
+  assert.equal(aCentimos('12.5', true), 1250);
 });

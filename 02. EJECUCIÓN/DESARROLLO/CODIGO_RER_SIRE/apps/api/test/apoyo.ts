@@ -110,3 +110,17 @@ export async function crearEmpresa(creadoPor: string, titular?: string): Promise
 export async function eventos(usuarioId: string, evento: string) {
   return sql('SELECT * FROM bitacora WHERE usuario_id = $1 AND evento = $2 ORDER BY id', [usuarioId, evento]);
 }
+
+/**
+ * CAR como lo arma SUNAT (RUC del emisor + tipo + serie + número; el courier empieza con el RUC propio).
+ * Las pruebas escriben un CAR corto de referencia y aquí se reemplaza por el real, que el lector exige.
+ */
+export function conCar(registro: 'COMPRA' | 'VENTA', rucPropio: string, v: Record<string, string>): Record<string, string> {
+  const tipo = v['Tipo CP/Doc.'] ?? '';
+  const serieLeida = (v['Serie del CDP'] ?? '').toUpperCase();
+  const serie = /^\d{1,3}$/.test(serieLeida) && !['50', '51', '52', '53', '54'].includes(tipo) ? serieLeida.padStart(4, '0') : serieLeida;
+  const numero = (v['Nro CP o Doc. Nro Inicial (Rango)'] ?? '').padStart(10, '0');
+  const emisor = registro === 'COMPRA' ? v['Nro Doc Identidad'] ?? '' : rucPropio;
+  const car = tipo === '53' ? `${rucPropio}53${serie}${numero}` : `${emisor}${tipo}${serie.padStart(4, '0')}${numero}`;
+  return { ...v, 'CAR SUNAT': car };
+}

@@ -2,7 +2,7 @@
 import { INestApplication } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { crearApp, crearEmpresa, crearUsuario, ingresar, rucAleatorio, sql, type UsuarioPrueba } from './apoyo';
+import { conCar, crearApp, crearEmpresa, crearUsuario, ingresar, rucAleatorio, sql, type UsuarioPrueba } from './apoyo';
 
 let app: INestApplication;
 let admin: UsuarioPrueba;
@@ -16,7 +16,7 @@ function fila(registro: Registro, ruc: string, v: Record<string, string>): strin
   const comunes: Record<string, string> = registro === 'COMPRA'
     ? { RUC: ruc, 'Apellidos y Nombres o Razón social': 'DEMO', Periodo: '202609', 'Fecha de emisión': '10/09/2026', Moneda: 'PEN', 'Tipo de Cambio': '1.000', 'Tipo Doc Identidad': '6', 'Est. Comp.': '1' }
     : { Ruc: ruc, 'Razon Social': 'DEMO', Periodo: '202609', 'Fecha de emisión': '10/09/2026', Moneda: 'PEN', 'Tipo Cambio': '1.000', 'Tipo Doc Identidad': '6', 'Est. Comp': '1' };
-  const valores = { ...comunes, ...v };
+  const valores = conCar(registro, ruc, { ...comunes, ...v });
   return CAB[registro].map((c) => valores[c] ?? (/^(BI|IGV|Valor|Mto|ISC|ICBPER|Otros|Dscto|IVAP)/.test(c) ? '0.00' : '')).join(',');
 }
 
@@ -44,11 +44,12 @@ async function escenario() {
   await sql(`INSERT INTO periodo (cliente_id, anio_mes, creado_por) VALUES ($1, '202609', $2)`, [empresa.id, admin.id]);
   const s = await ingresar(app, practicante);
   const base = `/api/empresas/${empresa.id}/periodos/202609`;
-  const cargar = async (registro: Registro, filas: Array<Record<string, string>>) => {
+  const cargar = async (registro: Registro, filas: Array<Record<string, string>>, mes = '202609') => {
+    if (mes !== '202609') await sql(`INSERT INTO periodo (cliente_id, anio_mes, creado_por) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, [empresa.id, mes, admin.id]);
     const contenido = Buffer.from([CAB[registro].join(','), ...filas.map((v) => fila(registro, empresa.ruc, v))].join('\n'));
-    const previa = await s.con('post', `${base}/importaciones`).field('registro', registro).attach('archivo', contenido, `${registro}-${Math.random()}.csv`);
-    expect(previa.body.filasRechazadas).toBe(0);
-    await s.con('post', `${base}/importaciones/${previa.body.loteId}/aplicacion`).expect(201);
+    const previa = await s.con('post', `/api/empresas/${empresa.id}/periodos/${mes}/importaciones`).field('registro', registro).attach('archivo', contenido, `${registro}-${Math.random()}.csv`);
+    expect(previa.body.errores).toEqual([]);
+    await s.con('post', `/api/empresas/${empresa.id}/periodos/${mes}/importaciones/${previa.body.loteId}/aplicacion`).expect(201);
   };
   const lista = async (registro: Registro, q = '') => (await s.con('get', `${base}/comprobantes?registro=${registro}&porPagina=200${q}`)).body;
   const porDoc = async (registro: Registro, doc: string) => (await lista(registro)).filas.find((f: { serie: string; numero: string }) => `${f.serie}-${f.numero}` === doc);
@@ -63,9 +64,9 @@ describe('reglas que alertan (F07, RF-09 y RF-10)', () => {
     const proveedor = rucAleatorio();
     const observado = rucAleatorio();
     await sql(`INSERT INTO proveedor_observado (ruc, condicion, fuente, registrado_por) VALUES ($1, 'NO HABIDO', 'Consulta RUC SUNAT', $2)`, [observado, admin.id]);
+    await e.cargar('COMPRA', [{ ...factura('C2', 'F001', '0010', proveedor, 300), Periodo: '202608', 'Fecha de emisión': '10/08/2026' }], '202608');
     await e.cargar('COMPRA', [
       factura('C1', 'F001', '10', proveedor, 300),
-      factura('C2', 'F001', '0010', proveedor, 300),
       factura('C3', 'F002', '20', observado, 100),
       { 'CAR SUNAT': 'C4', 'Tipo CP/Doc.': '07', 'Serie del CDP': 'F001', 'Nro CP o Doc. Nro Inicial (Rango)': '5', 'Nro Doc Identidad': proveedor,
         'BI Gravado DG': '-500.00', 'IGV / IPM DG': '-90.00', 'Total CP': '-590.00', 'Tipo CP Modificado': '01', 'Serie CP Modificado': 'F002', 'Nro CP Modificado': '20' },
@@ -73,8 +74,7 @@ describe('reglas que alertan (F07, RF-09 y RF-10)', () => {
     ]);
     const lista = await e.lista('COMPRA');
     const doc = (d: string) => lista.filas.find((f: { serie: string; numero: string }) => `${f.serie}-${f.numero}` === d);
-    expect(codigos(doc('F001-10'))).toContain('DUPLICADO');
-    expect(codigos(doc('F001-0010'))).toContain('DUPLICADO');
+    expect(doc('F001-10').alertas.find((a: { codigo: string }) => a.codigo === 'DUPLICADO').mensaje).toMatch(/F001-0010 cargado en 202608/);
     const noHabido = doc('F002-20').alertas.find((a: { codigo: string }) => a.codigo === 'NO_HABIDO');
     expect(noHabido).toMatchObject({ severidad: 'CRITICA', version: 1, nombre: 'Proveedor observado por SUNAT' });
     expect(noHabido.mensaje).toMatch(/no habido según Consulta RUC SUNAT/);
@@ -82,13 +82,13 @@ describe('reglas que alertan (F07, RF-09 y RF-10)', () => {
     expect(codigos(doc('F003-30'))).toEqual(['IGV_10']);
     // F07-05: las alertas no deciden; todo sigue «Por revisar».
     expect(lista.filas.every((f: { estado: string }) => f.estado === 'POR_REVISAR')).toBe(true);
-    expect(lista.alertas.find((a: { codigo: string }) => a.codigo === 'DUPLICADO').cantidad).toBe(2);
+    expect(lista.alertas.find((a: { codigo: string }) => a.codigo === 'DUPLICADO').cantidad).toBe(1);
     // Filtro por alerta y búsqueda por documento, RUC o razón social.
     expect((await e.lista('COMPRA', '&alerta=CRITICA')).filas.map((f: { numero: string }) => f.numero)).toEqual(['20']);
-    expect((await e.lista('COMPRA', '&alerta=TODAS')).totalFilas).toBe(4);
+    expect((await e.lista('COMPRA', '&alerta=TODAS')).totalFilas).toBe(3);
     expect((await e.lista('COMPRA', '&buscar=F003')).totalFilas).toBe(1);
-    const bitacora = await sql(`SELECT detalle FROM bitacora WHERE cliente_id = $1 AND evento = 'LOTE_CARGADO'`, [e.empresa.id]);
-    expect(bitacora[0].detalle.alertas).toBe(5);
+    const bitacora = await sql(`SELECT detalle FROM bitacora WHERE cliente_id = $1 AND evento = 'LOTE_CARGADO' AND periodo_id = (SELECT id FROM periodo WHERE cliente_id = $1 AND anio_mes = '202609')`, [e.empresa.id]);
+    expect(bitacora[0].detalle.alertas).toBe(4);
   });
 
   it('ventas: salto de correlativo, anulado, moneda extranjera y fecha fuera del mes', async () => {
@@ -167,7 +167,7 @@ describe('revisión de compras (F08, RF-11 y RF-23)', () => {
     await e.s.con('post', `${e.base}/comprobantes/eliminacion`).send({ ids: [objetivo.id], confirmacion: 'ELIMINAR' }).expect(201);
     expect(await e.porDoc('COMPRA', 'F001-245')).toBeUndefined();
     const [linea] = await sql(`SELECT detalle FROM bitacora WHERE cliente_id = $1 AND evento = 'COMPROBANTE_ELIMINADO'`, [e.empresa.id]);
-    expect(linea.detalle).toMatchObject({ car: 'C1', ruc: prov, documento: 'F001-245', total: 118, estado: 'CONTABILIZADA' });
+    expect(linea.detalle).toMatchObject({ car: `${prov}01F0010000000245`, ruc: prov, documento: 'F001-245', total: 118, estado: 'CONTABILIZADA' });
 
     await e.cargar('COMPRA', filas);
     expect((await e.porDoc('COMPRA', 'F001-245')).estado).toBe('POR_REVISAR');

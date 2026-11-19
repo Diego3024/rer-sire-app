@@ -32,10 +32,26 @@ export interface Resumen {
   seMantienen: number | null;
   excluidosSire: number | null;
   errores: Array<{ fila: number; mensaje: string }>;
+  /** Filas que no son comprobantes (totales agregados en Excel): no se cargan ni son error. */
+  avisos: Array<{ fila: number; mensaje: string }>;
   mensaje: string | null;
   archivoRepetido: { fechaHora: string; usuario: string } | null;
   totales: { base: number; igv: number; total: number } | null;
+  /** Antes de aplicar: los comprobantes ya cargados que el archivo no trae y los que no se actualizan por error. */
+  cambios: { cargados: number; salen: ComprobanteAfectado[]; conError: ComprobanteAfectado[] } | null;
 }
+
+export interface ComprobanteAfectado {
+  car: string;
+  ruc: string | null;
+  razonSocial: string | null;
+  documento: string;
+  total: number;
+  fila?: number;
+}
+
+type FilaError = { fila: number; mensaje: string; car?: string; aviso?: boolean };
+const carsConError = (errores: FilaError[] | null) => (errores ?? []).filter((e) => !e.aviso && e.car).map((e) => e.car as string);
 
 const centimosASoles = (c: number) => Math.round(c) / 100;
 
@@ -144,6 +160,7 @@ export class IngestaService {
       const filas = lote.filas ?? [];
       const inicial = lote.registro === 'COMPRA' ? 'POR_REVISAR' : 'CONTABILIZADA';
       const cars = filas.map((f: { car: string }) => f.car);
+      const protegidos = [...cars, ...carsConError(lote.errores)];
 
       const insertados = await db.query(
         `INSERT INTO comprobante (cliente_id, periodo_id, lote_id, registro, car, fila_origen, tipo_comprobante, serie, numero,
@@ -189,7 +206,7 @@ export class IngestaService {
         `UPDATE comprobante SET estado_revision = 'EXCLUIDA', motivo_exclusion = $5, decidido_por = NULL, decidido_en = now()
           WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3 AND NOT (car = ANY($4::text[]))
             AND estado_revision <> 'EXCLUIDA'`,
-        [clienteId, periodo.id, lote.registro, cars, MOTIVO_EXCLUIDO_SIRE],
+        [clienteId, periodo.id, lote.registro, protegidos, MOTIVO_EXCLUIDO_SIRE],
       );
       const nuevos = insertados.rowCount ?? 0;
       // A14: las reglas vigentes revisan el mes completo y dejan alertas; no cambian ningún estado.
@@ -408,9 +425,10 @@ export class IngestaService {
       [loteId, clienteId, periodoId],
     );
     const existentes = new Set(rows.map((r) => r.car));
-    const nuevos = new Set(lectura.comprobantes.map((c) => c.car));
+    const enArchivo = new Set([...lectura.comprobantes.map((c) => c.car), ...carsConError(lectura.errores)]);
     const seMantienen = lectura.comprobantes.filter((c) => existentes.has(c.car)).length;
-    const excluidos = rows.filter((r) => !nuevos.has(r.car) && r.estado_revision !== 'EXCLUIDA').length;
+    const excluidos = rows.filter((r) => !enArchivo.has(r.car) && r.estado_revision !== 'EXCLUIDA').length;
+    const errores: FilaError[] = [...lectura.errores, ...lectura.avisos.map((a) => ({ ...a, aviso: true }))];
     await db.query(
       `UPDATE lote_ingesta SET estado = 'PREVIA', version_layout = $2, hash_sha256 = $3, filas_leidas = $4, filas_rechazadas = $5,
               nuevos = $6, se_mantienen = $7, excluidos_sire = $8, errores = $9, filas = $10, mensaje = NULL
@@ -418,7 +436,7 @@ export class IngestaService {
       [
         loteId, lectura.versionLayout, hash, lectura.filasLeidas, lectura.errores.length,
         lectura.comprobantes.length - seMantienen, seMantienen, excluidos,
-        JSON.stringify(lectura.errores), JSON.stringify(lectura.comprobantes),
+        JSON.stringify(errores), JSON.stringify(lectura.comprobantes),
       ],
     );
   }
@@ -434,15 +452,36 @@ export class IngestaService {
     );
     const l = rows[0];
     let totales: Resumen['totales'] = null;
+    let cambios: Resumen['cambios'] = null;
+    const errores: FilaError[] = l.errores ?? [];
     if (Array.isArray(l.filas)) {
       const suma = (k: string) => centimosASoles(l.filas.reduce((s: number, f: Record<string, number>) => s + f[k], 0));
       totales = { base: suma('baseGravada'), igv: suma('igv'), total: suma('total') };
+      const enArchivo = l.filas.map((f: { car: string }) => f.car);
+      const conError = carsConError(errores);
+      const { rows: cargados } = await db.query<ComprobanteAfectado & { estado: string }>(
+        `SELECT car, ruc_contraparte AS ruc, razon_social_contraparte AS "razonSocial",
+                serie || '-' || numero AS documento, total::float AS total, estado_revision AS estado
+           FROM comprobante WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3
+          ORDER BY fecha_emision, serie, numero`,
+        [clienteId, l.periodo_id, l.registro],
+      );
+      const vigentes = cargados.filter((c) => c.estado !== 'EXCLUIDA');
+      const sinEstado = ({ estado: _e, ...c }: ComprobanteAfectado & { estado: string }) => c;
+      cambios = {
+        cargados: vigentes.length,
+        salen: vigentes.filter((c) => !enArchivo.includes(c.car) && !conError.includes(c.car)).map(sinEstado),
+        conError: cargados.filter((c) => conError.includes(c.car))
+          .map((c) => ({ ...sinEstado(c), fila: errores.find((e) => e.car === c.car)?.fila })),
+      };
     }
     return {
       loteId: l.id, registro: l.registro, origen: l.origen, estado: l.estado, nombreArchivo: l.nombre_archivo,
       filasLeidas: l.filas_leidas, filasRechazadas: l.filas_rechazadas, nuevos: l.nuevos, seMantienen: l.se_mantienen,
-      excluidosSire: l.excluidos_sire, errores: (l.errores ?? []).slice(0, 100), mensaje: l.mensaje,
-      archivoRepetido: l.estado === 'PREVIA' ? l.repetido : null, totales,
+      excluidosSire: l.excluidos_sire, mensaje: l.mensaje,
+      errores: errores.filter((e) => !e.aviso).slice(0, 100).map(({ fila, mensaje }) => ({ fila, mensaje })),
+      avisos: errores.filter((e) => e.aviso).map(({ fila, mensaje }) => ({ fila, mensaje })),
+      archivoRepetido: l.estado === 'PREVIA' ? l.repetido : null, totales, cambios,
     };
   }
 

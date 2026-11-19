@@ -36,9 +36,39 @@ export interface Lote {
   seMantienen: number | null;
   excluidosSire: number | null;
   errores: Array<{ fila: number; mensaje: string }>;
+  avisos: Array<{ fila: number; mensaje: string }>;
   mensaje: string | null;
   archivoRepetido: { fechaHora: string; usuario: string } | null;
   totales: { base: number; igv: number; total: number } | null;
+  cambios: { cargados: number; salen: ComprobanteAfectado[]; conError: ComprobanteAfectado[] } | null;
+}
+
+interface ComprobanteAfectado {
+  car: string;
+  ruc: string | null;
+  razonSocial: string | null;
+  documento: string;
+  total: number;
+  fila?: number;
+}
+
+function TablaAfectados({ filas, conFila = false }: { filas: ComprobanteAfectado[]; conFila?: boolean }) {
+  return (
+    <table className="tabla tabla-compacta">
+      <thead><tr>{conFila && <th>Fila</th>}<th>Documento</th><th>RUC / Doc.</th><th>Razón social</th><th className="num">Total S/</th></tr></thead>
+      <tbody>
+        {filas.map((c) => (
+          <tr key={c.car}>
+            {conFila && <td>{c.fila ?? '—'}</td>}
+            <td className="mono">{c.documento}</td>
+            <td className="mono">{c.ruc ?? '—'}</td>
+            <td>{c.razonSocial ?? '—'}</td>
+            <td className="num">{soles(c.total)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
 }
 
 interface Alerta {
@@ -236,7 +266,8 @@ function ImportarArchivo({ base, registro, onCerrar, onPrevia }: { base: string;
         const r = await enviar(() => api<Lote>('POST', `${base}/importaciones`, datos));
         if (r) onPrevia(r);
       }}>
-        <p className="texto-suave">Usa el archivo de la propuesta que se descarga en SUNAT (SIRE): .txt, .csv o .zip, hasta 10 MB. Antes de cambiar algo verás un resumen.</p>
+        <p className="texto-suave">Usa el archivo de la propuesta que se descarga en SUNAT (SIRE): .txt, .csv o .zip, hasta 10 MB. También se acepta si lo abriste y guardaste en Excel. Antes de cambiar algo verás un resumen.</p>
+        <Aviso tipo="info">Sube el archivo completo, sin borrar filas ni cambiar datos. Para quitar un comprobante usa <b>Excluir</b> dentro del sistema: las filas que faltan pasan a «Excluido en SIRE» y las que se modificaron no se cargan.</Aviso>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
         <div className={`zona-archivo${encima ? ' encima' : ''}${archivo ? ' con-archivo' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setEncima(true); }}
@@ -279,6 +310,33 @@ function Previa({ base, lote, onCerrar, onListo }: { base: string; lote: Lote; o
         <div><strong>{lote.filasRechazadas}</strong><span>filas con error</span><small>no se cargan</small></div>
       </div>
       {lote.totales && <p>Total del archivo: base S/ {soles(lote.totales.base)} · IGV S/ {soles(lote.totales.igv)} · total S/ {soles(lote.totales.total)}</p>}
+      {lote.cambios && lote.cambios.salen.length > 0 && (
+        <>
+          {lote.cambios.salen.length > lote.cambios.cargados * 0.2 && (
+            <Aviso tipo="error">
+              <strong>Faltan {lote.cambios.salen.length} de {lote.cambios.cargados} comprobantes que ya estaban cargados.</strong> Si eliminaste filas en Excel,
+              cancela y descarga el archivo de nuevo de SIRE. Si de verdad ya no están en SUNAT, puedes aplicar.
+            </Aviso>
+          )}
+          <details open={lote.cambios.salen.length <= 20}>
+            <summary>Pasarán a «Excluido en SIRE» ({lote.cambios.salen.length}): ya estaban cargados y el archivo no los trae</summary>
+            <TablaAfectados filas={lote.cambios.salen} />
+          </details>
+        </>
+      )}
+      {lote.cambios && lote.cambios.conError.length > 0 && (
+        <details open>
+          <summary>No se actualizan ({lote.cambios.conError.length}): ya estaban cargados, pero su fila tiene error; se quedan como estaban</summary>
+          <TablaAfectados filas={lote.cambios.conError} conFila />
+        </details>
+      )}
+      {lote.avisos.length > 0 && (
+        <Aviso tipo="info">
+          {lote.avisos.length === 1
+            ? `La fila ${lote.avisos[0].fila} no es un comprobante (por ejemplo, totales agregados en Excel): no se carga.`
+            : `Las filas ${lote.avisos.map((a) => a.fila).join(', ')} no son comprobantes (por ejemplo, totales agregados en Excel): no se cargan.`}
+        </Aviso>
+      )}
       {lote.errores.length > 0 && (
         <details open>
           <summary>Reporte de errores ({lote.filasRechazadas})</summary>
