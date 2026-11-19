@@ -95,6 +95,12 @@ export class EmpresasController {
     return this.credenciales.registrar(ctx, clienteId, d, u, o);
   }
 
+  @Post(':clienteId/credencial-sire/prueba')
+  @RequierePermiso('empresas.ver')
+  probarCredencial(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Usuario() u: UsuarioActual) {
+    return this.credenciales.probar(ctx, clienteId, u);
+  }
+
   @Post(':clienteId/periodos')
   @RequierePermiso('periodo.crear')
   crearPeriodo(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Body(new Valida(esquemaCrearPeriodo)) d: { anioMes: string }) {

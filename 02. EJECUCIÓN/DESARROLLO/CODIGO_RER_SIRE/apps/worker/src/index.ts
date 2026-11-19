@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import PgBoss from 'pg-boss';
 import { Pool } from 'pg';
-import { descargarSire } from './descarga';
+import { descargarSire, probarSire } from './descarga';
 import { SireCliente } from './sire-cliente';
 
 const archivoEnv = path.resolve(__dirname, '..', '..', '..', '.env');
@@ -18,6 +18,7 @@ if (claveMaestra.length !== 32) throw new Error('CLAVE_MAESTRA debe tener 32 byt
 
 const COLA_APERTURA = 'abrir-periodos';
 const COLA_DESCARGA_SIRE = 'descargar-sire';
+const COLA_PRUEBA_SIRE = 'probar-sire';
 const pool = new Pool({ connectionString: url, max: 2 });
 
 /** Abre el mes que corresponde a la fecha de Lima, como proceso del sistema (sin usuario). Es idempotente. */
@@ -42,7 +43,10 @@ export async function abrirPeriodos(fecha = new Date()): Promise<{ anioMes: stri
 }
 
 async function iniciar() {
-  const boss = new PgBoss({ connectionString: url, schema: 'pgboss', max: 3 });
+  // La cola es de rer_app (la API también encola): el worker la usa con ese rol para no dejar tablas a su nombre.
+  const urlCola = new URL(url as string);
+  urlCola.searchParams.set('options', '-c role=rer_app');
+  const boss = new PgBoss({ connectionString: urlCola.toString(), schema: 'pgboss', max: 3 });
   boss.on('error', (e) => console.error(`[worker] ${e.message}`));
   await boss.start();
   await boss.createQueue(COLA_APERTURA);
@@ -63,6 +67,12 @@ async function iniciar() {
   await boss.work<{ loteId: string }>(COLA_DESCARGA_SIRE, { batchSize: 1 }, async ([trabajo]) => {
     await descargarSire(pool, claveMaestra, sire, trabajo.data.loteId);
     console.log(`[worker] descarga SIRE del lote ${trabajo.data.loteId} terminada`);
+  });
+  await boss.createQueue(COLA_PRUEBA_SIRE);
+  await boss.work<{ clienteId: string; usuarioId: string }>(COLA_PRUEBA_SIRE, { batchSize: 1, pollingIntervalSeconds: 1 }, async ([trabajo]) => {
+    const r = await probarSire(pool, claveMaestra, sire, trabajo.data.clienteId, trabajo.data.usuarioId);
+    console.log(`[worker] prueba de conexión SIRE: ${r.ok ? 'correcta' : 'con observaciones'}`);
+    return r;
   });
 
   // Si el servidor estuvo apagado el día 1, el mes se abre al arrancar.

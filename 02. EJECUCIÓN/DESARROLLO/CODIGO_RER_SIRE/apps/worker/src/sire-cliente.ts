@@ -23,9 +23,20 @@ export interface ConfigSire {
 export type TipoErrorSire = 'CREDENCIALES' | 'NO_DISPONIBLE' | 'SIN_DATOS' | 'RESPUESTA';
 
 export class ErrorSire extends Error {
-  constructor(mensaje: string, readonly tipo: TipoErrorSire) {
+  constructor(mensaje: string, readonly tipo: TipoErrorSire, readonly estado?: number, readonly detalle?: string) {
     super(mensaje);
   }
+}
+
+export interface TramoPrueba {
+  ok: boolean;
+  detalle: string;
+}
+
+export interface ResultadoPrueba {
+  ok: boolean;
+  autenticacion: TramoPrueba;
+  autorizacion: TramoPrueba;
 }
 
 class TicketAunNoVisible extends Error {}
@@ -38,6 +49,7 @@ const RUTA_PROPUESTA = {
 };
 const RUTA_TICKETS = '/v1/contribuyente/migeigv/libros/rvierce/gestionprocesosmasivos/web/masivo/consultaestadotickets';
 const RUTA_ARCHIVO = '/v1/contribuyente/migeigv/libros/rvierce/gestionprocesosmasivos/web/masivo/archivoreporte';
+const RUTA_PERIODOS = '/v1/contribuyente/migeigv/libros/rvierce/padron/web/omisos/{codLibro}/periodos';
 const CODIGO_LIBRO = { COMPRA: '080000', VENTA: '140000' };
 
 type Objeto = Record<string, unknown>;
@@ -62,6 +74,25 @@ function buscarTexto(valor: unknown, claves: string[]): string | null {
     if (r) return r;
   }
   return null;
+}
+
+function contarClave(valor: unknown, clave: string): number {
+  if (Array.isArray(valor)) return valor.reduce((n: number, v) => n + contarClave(v, clave), 0);
+  if (!valor || typeof valor !== 'object') return 0;
+  return Object.entries(valor as Objeto).reduce((n, [c, v]) => n + (c === clave ? 1 : 0) + contarClave(v, clave), 0);
+}
+
+/** Mensaje que SUNAT pone en el cuerpo del error, sin HTML y recortado. */
+function mensajeSunat(texto: string): string | undefined {
+  try {
+    const datos = JSON.parse(texto) as unknown;
+    const m = buscarTexto(datos, ['error_description', 'msg', 'desMensaje', 'message', 'mensaje', 'error']);
+    if (m) return m.slice(0, 300);
+  } catch {
+    if (/<html|<!doctype/i.test(texto)) return 'respuesta HTML (filtro de seguridad de SUNAT)';
+  }
+  const limpio = texto.replace(/\s+/g, ' ').trim();
+  return limpio ? limpio.slice(0, 300) : undefined;
 }
 
 function contieneCodigo(valor: unknown, codigo: string): boolean {
@@ -114,6 +145,49 @@ export class SireCliente {
     return { contenido: Buffer.from(await respuesta.arrayBuffer()), nombre, ticket };
   }
 
+  /**
+   * «Probar conexión» (como en SISCONT): pide el token y consulta los periodos habilitados de RCE y RVIE.
+   * No pide propuestas ni genera tickets, así que no cambia nada en SUNAT.
+   */
+  async probar(ruc: string, credencial: CredencialSire): Promise<ResultadoPrueba> {
+    const SIN_RESPUESTA = 'SUNAT no respondió: su servicio está caído o este servidor no logra conectarse con SUNAT.';
+    const mensaje = (error: ErrorSire) => (error.tipo === 'NO_DISPONIBLE' ? SIN_RESPUESTA : error.message);
+    const ocultar = (texto: string) =>
+      [credencial.client_secret, credencial.clave_sol].filter((v) => v.length >= 4).reduce((t, v) => t.split(v).join('•••'), texto);
+    let token: string;
+    try {
+      token = await this.token(ruc, credencial);
+    } catch (e) {
+      const error = e instanceof ErrorSire ? e : new ErrorSire(MENSAJE_SIRE_CAIDO, 'NO_DISPONIBLE');
+      const detalle = error.detalle ? ` SUNAT dijo: «${ocultar(error.detalle)}».` : '';
+      const codigo = error.estado ? ` (HTTP ${error.estado})` : '';
+      return {
+        ok: false,
+        autenticacion: { ok: false, detalle: `${mensaje(error)}${codigo}${detalle}` },
+        autorizacion: { ok: false, detalle: 'No se comprobó porque SUNAT no entregó el token.' },
+      };
+    }
+    const autenticacion = { ok: true, detalle: 'SUNAT entregó el token: el client_id, el client_secret, el usuario SOL y la clave SOL son correctos.' };
+
+    const resultados: string[] = [];
+    let todoBien = true;
+    for (const [registro, nombre] of [['COMPRA', 'Compras (RCE)'], ['VENTA', 'Ventas (RVIE)']] as const) {
+      const url = `${this.config.apiUrl}${RUTA_PERIODOS.replace('{codLibro}', CODIGO_LIBRO[registro])}`;
+      try {
+        const cuerpo = await this.json(await this.pedir(url, token));
+        const periodos = contarClave(cuerpo, 'perTributario');
+        resultados.push(`${nombre}: SUNAT respondió${periodos ? ` con ${periodos} periodos habilitados` : ''}.`);
+      } catch (e) {
+        todoBien = false;
+        const error = e instanceof ErrorSire ? e : new ErrorSire(MENSAJE_SIRE_CAIDO, 'NO_DISPONIBLE');
+        const detalle = error.detalle ? ` SUNAT dijo: «${ocultar(error.detalle)}».` : '';
+        resultados.push(`${nombre}: ${mensaje(error)}${detalle}`);
+      }
+    }
+    const pista = todoBien ? '' : ' Si el token salió bien pero esto falla, revisa en Menú SOL que la credencial tenga la URI «MIGE RCE y RVIE – SIRE» y que el usuario SOL tenga RCE y RVIE; los permisos nuevos pueden tardar unas horas.';
+    return { ok: todoBien, autenticacion, autorizacion: { ok: todoBien, detalle: resultados.join(' ') + pista } };
+  }
+
   private async token(ruc: string, c: CredencialSire): Promise<string> {
     const url = `${this.config.tokenUrl}/${encodeURIComponent(c.client_id)}/oauth2/token/`;
     const cuerpo = new URLSearchParams({
@@ -129,7 +203,7 @@ export class SireCliente {
       respuesta = await this.fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }, body: cuerpo });
     } catch (e) {
       if (e instanceof ErrorSire && e.tipo === 'RESPUESTA') {
-        throw new ErrorSire('SUNAT rechazó las credenciales de la empresa. Pide al contador que las revise y las vuelva a registrar.', 'CREDENCIALES');
+        throw new ErrorSire('SUNAT rechazó las credenciales de la empresa. Pide al contador que las revise y las vuelva a registrar.', 'CREDENCIALES', e.estado, e.detalle);
       }
       throw e;
     }
@@ -200,9 +274,9 @@ export class SireCliente {
         }
       }
       if (respuesta.status === 422 && /sin (informaci|comprobantes|registros)|no existe/i.test(texto)) {
-        throw new ErrorSire('SUNAT no tiene comprobantes de ese registro para el periodo.', 'SIN_DATOS');
+        throw new ErrorSire('SUNAT no tiene comprobantes de ese registro para el periodo.', 'SIN_DATOS', respuesta.status, mensajeSunat(texto));
       }
-      throw new ErrorSire(`SUNAT respondió con el código ${respuesta.status}.`, 'RESPUESTA');
+      throw new ErrorSire(`SUNAT respondió con el código ${respuesta.status}.`, 'RESPUESTA', respuesta.status, mensajeSunat(texto));
     }
     throw new ErrorSire(MENSAJE_SIRE_CAIDO, 'NO_DISPONIBLE');
   }

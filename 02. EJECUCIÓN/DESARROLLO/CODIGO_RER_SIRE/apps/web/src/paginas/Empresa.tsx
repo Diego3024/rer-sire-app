@@ -1,5 +1,5 @@
 import { nombrePeriodo, TRANSICIONES, type EstadoPeriodo, type Transicion } from '@rer/compartido';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ErrorApi } from '../api';
 import { useAvisos } from '../componentes/avisos';
@@ -197,9 +197,11 @@ export function Empresa() {
             <p className="texto-suave">Sin configurar. Sin ellas, los comprobantes se cargan con el archivo de SIRE.</p>
           )}
           <p className="texto-suave">Por seguridad nadie puede ver las credenciales guardadas; solo registrarlas o reemplazarlas.</p>
-          {activa && puede('credenciales.registrar') && (
-            <button type="button" className="boton boton-secundario" onClick={() => setDialogo({ tipo: 'credencial' })}>{ficha.credencial ? 'Reemplazar' : 'Registrar'}</button>
-          )}
+          <PruebaConexion clienteId={ficha.id} disponible={activa && !!ficha.credencial}>
+            {activa && puede('credenciales.registrar') && (
+              <button type="button" className="boton boton-secundario" onClick={() => setDialogo({ tipo: 'credencial' })}>{ficha.credencial ? 'Reemplazar' : 'Registrar'}</button>
+            )}
+          </PruebaConexion>
         </section>
 
         <section className="tarjeta">
@@ -366,6 +368,51 @@ function Asignar({ clienteId, rol, ficha, onCerrar, onListo }: PropsDialogo & { 
         </div>
       </form>
     </Modal>
+  );
+}
+
+interface Prueba {
+  ok: boolean;
+  autenticacion: { ok: boolean; detalle: string };
+  autorizacion: { ok: boolean; detalle: string };
+}
+
+function PruebaConexion({ clienteId, disponible, children }: { clienteId: string; disponible: boolean; children: ReactNode }) {
+  const [enviando, setEnviando] = useState(false);
+  const [resultado, setResultado] = useState<Prueba | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const probar = async () => {
+    setEnviando(true);
+    setResultado(null);
+    setError(null);
+    try {
+      setResultado(await api<Prueba>('POST', `/empresas/${clienteId}/credencial-sire/prueba`));
+    } catch (e) {
+      setError(e instanceof ErrorApi ? e.message : 'No se pudo conectar con el servidor.');
+    } finally {
+      setEnviando(false);
+    }
+  };
+  return (
+    <>
+      <div className="botones">
+        {children}
+        {disponible && (
+          <button type="button" className="boton boton-secundario" disabled={enviando} onClick={() => void probar()}>
+            {enviando ? 'Probando conexión…' : 'Probar conexión'}
+          </button>
+        )}
+      </div>
+      {enviando && <p className="texto-suave">Consultando a SUNAT con las credenciales guardadas. Puede tardar hasta un minuto; no se descarga nada.</p>}
+      {error && <Aviso tipo="error">{error}</Aviso>}
+      {resultado && (
+        <Aviso tipo={resultado.ok ? 'exito' : resultado.autenticacion.ok ? 'atencion' : 'error'}>
+          <strong>{resultado.ok ? 'La conexión con SIRE funciona.' : resultado.autenticacion.ok ? 'Las credenciales son correctas, pero SIRE no respondió como se esperaba.' : 'No se pudo ingresar a SUNAT.'}</strong>
+          <p><strong>{resultado.autenticacion.ok ? '✓' : '✗'} Ingreso a SUNAT (token):</strong> {resultado.autenticacion.detalle}</p>
+          <p><strong>{resultado.autorizacion.ok ? '✓' : '✗'} Acceso a SIRE (compras y ventas):</strong> {resultado.autorizacion.detalle}</p>
+        </Aviso>
+      )}
+    </>
   );
 }
 

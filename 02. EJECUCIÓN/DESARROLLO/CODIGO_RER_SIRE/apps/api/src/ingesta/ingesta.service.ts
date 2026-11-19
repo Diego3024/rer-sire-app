@@ -103,7 +103,14 @@ export class IngestaService {
       );
       return rows[0].id;
     });
-    await this.cola.encolarDescarga(loteId);
+    try {
+      await this.cola.encolarDescarga(loteId);
+    } catch (e) {
+      await this.db.transaccion(ctx, (db) =>
+        db.query(`UPDATE lote_ingesta SET estado = 'FALLIDO', mensaje = $2 WHERE id = $1`,
+          [loteId, 'La descarga no llegó a enviarse a SUNAT por una falla del sistema. Vuelve a intentarlo.']));
+      throw e;
+    }
     return { loteId };
   }
 

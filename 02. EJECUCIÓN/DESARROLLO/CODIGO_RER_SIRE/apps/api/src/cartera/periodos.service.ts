@@ -5,6 +5,7 @@ import { CifradoService } from '../comun/cifrado.service';
 import { Contexto, DbService } from '../comun/db.service';
 import type { OrigenPeticion, UsuarioActual } from '../comun/peticion';
 import { SesionesService } from '../identidad/sesiones.service';
+import { ColaService } from '../ingesta/cola.service';
 
 /** Mes en curso en hora de Lima, como AAAAMM. */
 export function mesActualLima(fecha = new Date()): string {
@@ -84,6 +85,7 @@ export class CredencialesService {
     private readonly bitacora: BitacoraService,
     private readonly cifrado: CifradoService,
     private readonly sesiones: SesionesService,
+    private readonly cola: ColaService,
   ) {}
 
   estado(ctx: Contexto, clienteId: string) {
@@ -118,5 +120,18 @@ export class CredencialesService {
       );
       return { mensaje: 'Credenciales SIRE guardadas. Por seguridad no se vuelven a mostrar.' };
     });
+  }
+
+  async probar(ctx: Contexto, clienteId: string, actor: UsuarioActual) {
+    await this.db.transaccion(ctx, async (db) => {
+      const { rows } = await db.query<{ estado: string; credencial: boolean }>(
+        `SELECT c.estado, EXISTS (SELECT 1 FROM credencial_sire cr WHERE cr.cliente_id = c.id) AS credencial FROM cliente c WHERE c.id = $1`,
+        [clienteId],
+      );
+      if (!rows[0]) throw new NotFoundException({ mensaje: 'Empresa no encontrada.' });
+      if (rows[0].estado !== 'ACTIVO') throw new ConflictException({ mensaje: 'La empresa está dada de baja.' });
+      if (!rows[0].credencial) throw new ConflictException({ mensaje: 'La empresa no tiene credenciales SIRE. Pide al contador que las registre.' });
+    });
+    return this.cola.probarConexion(clienteId, actor.id);
   }
 }

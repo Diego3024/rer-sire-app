@@ -2,7 +2,7 @@
 // (A05 §8.4). Deja el archivo cifrado en el lote; la API lo lee con el mismo pipeline que un archivo subido.
 import { createCipheriv, createDecipheriv, randomBytes } from 'node:crypto';
 import { Pool, PoolClient } from 'pg';
-import { Cortocircuito, CredencialSire, ErrorSire, MENSAJE_SIRE_CAIDO, Registro, SireCliente } from './sire-cliente';
+import { Cortocircuito, CredencialSire, ErrorSire, MENSAJE_SIRE_CAIDO, Registro, ResultadoPrueba, SireCliente } from './sire-cliente';
 
 function cifrar(datos: Buffer, clave: Buffer): Buffer {
   const iv = randomBytes(12);
@@ -102,4 +102,47 @@ export async function descargarSire(pool: Pool, claveMaestra: Buffer, sire: Sire
       await bitacora(db, 'INGESTA', 'DESCARGA_SIRE_FALLIDA', { lote: loteId, registro: lote.registro, tipo: error.tipo, mensaje: error.message });
     });
   }
+}
+
+/** Trabajo «probar-sire»: comprueba las credenciales guardadas sin descargar nada y deja la prueba en la bitácora. */
+export async function probarSire(pool: Pool, claveMaestra: Buffer, sire: SireCliente, clienteId: string, usuarioId: string): Promise<ResultadoPrueba> {
+  const fila = await enSistema(pool, async (db) => {
+    const { rows } = await db.query<{ ruc: string; valores_cifrados: Buffer; clave_datos_cifrada: Buffer }>(
+      `SELECT c.ruc, cr.valores_cifrados, cr.clave_datos_cifrada
+         FROM cliente c JOIN credencial_sire cr ON cr.cliente_id = c.id WHERE c.id = $1`,
+      [clienteId],
+    );
+    return rows[0];
+  });
+  let resultado: ResultadoPrueba;
+  if (!fila) {
+    resultado = {
+      ok: false,
+      autenticacion: { ok: false, detalle: 'La empresa no tiene credenciales SIRE registradas.' },
+      autorizacion: { ok: false, detalle: 'No se comprobó.' },
+    };
+  } else {
+    let credencial: CredencialSire;
+    try {
+      const claveDatos = descifrar(fila.clave_datos_cifrada, claveMaestra);
+      credencial = JSON.parse(descifrar(fila.valores_cifrados, claveDatos).toString('utf8')) as CredencialSire;
+      claveDatos.fill(0);
+    } catch {
+      return {
+        ok: false,
+        autenticacion: { ok: false, detalle: 'El sistema no pudo descifrar las credenciales guardadas (la clave maestra del servidor cambió). Vuelve a registrarlas.' },
+        autorizacion: { ok: false, detalle: 'No se comprobó.' },
+      };
+    }
+    resultado = await sire.probar(fila.ruc, credencial);
+  }
+  const tipo = resultado.ok ? 'OK' : resultado.autenticacion.ok ? 'RESPUESTA' : 'CREDENCIALES';
+  await enSistema(pool, async (db) => {
+    if (fila) await db.query(`UPDATE credencial_sire SET ultimo_uso = now(), resultado_ultimo_uso = $2 WHERE cliente_id = $1`, [clienteId, tipo]);
+    await db.query(
+      `INSERT INTO bitacora (categoria, evento, usuario_id, cliente_id, detalle) VALUES ('SEGURIDAD', 'PRUEBA_CONEXION_SIRE', $1, $2, $3)`,
+      [usuarioId, clienteId, JSON.stringify({ resultado: tipo, autenticacion: resultado.autenticacion.ok, autorizacion: resultado.autorizacion.ok })],
+    );
+  });
+  return resultado;
 }

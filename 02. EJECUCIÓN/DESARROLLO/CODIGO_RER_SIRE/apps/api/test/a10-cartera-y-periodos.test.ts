@@ -166,6 +166,18 @@ describe('credenciales SIRE (RS-02)', () => {
     expect(eventos.map((x) => x.evento)).toEqual(['CREDENCIAL_REGISTRADA', 'CREDENCIAL_REEMPLAZADA']);
     expect(JSON.stringify(eventos)).not.toContain('clave-sol-demo');
   });
+
+  it('«Probar conexión» pide credenciales registradas y respeta el acceso por cliente', async () => {
+    const p = await crearUsuario(['PRACTICANTE']);
+    const ajena = await crearEmpresa(adminId);
+    const e = await crearEmpresa(adminId, p.id);
+    const s = await ingresar(app, p);
+    const sin = await s.con('post', `/api/empresas/${e.id}/credencial-sire/prueba`);
+    expect(sin.status).toBe(409);
+    expect(sin.body.mensaje).toMatch(/no tiene credenciales SIRE/);
+    const otra = await s.con('post', `/api/empresas/${ajena.id}/credencial-sire/prueba`);
+    expect(otra.status).toBe(403);
+  });
 });
 
 describe('periodos (RF-03, RF-16, RF-21)', () => {

@@ -64,6 +64,7 @@ export const EVENTOS: Record<string, string> = {
   DESCARGA_SIRE_RECIBIDA: 'Recibió el archivo de SIRE',
   DESCARGA_SIRE_FALLIDA: 'La descarga de SIRE falló',
   USO_CREDENCIAL: 'Se usaron las credenciales SIRE',
+  PRUEBA_CONEXION_SIRE: 'Probó la conexión con SIRE',
   COMPROBANTE_CONTABILIZADO: 'Contabilizó un comprobante',
   COMPROBANTE_EXCLUIDO: 'Excluyó un comprobante',
   COMPROBANTE_POR_REVISAR: 'Devolvió un comprobante a «Por revisar»',

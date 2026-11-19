@@ -8,6 +8,7 @@ import { createCipheriv, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import AdmZip from 'adm-zip';
+import PgBoss from 'pg-boss';
 import { Pool } from 'pg';
 import { descargarSire } from './descarga';
 import { Cortocircuito, ErrorSire, MENSAJE_SIRE_CAIDO, SireCliente } from './sire-cliente';
@@ -25,8 +26,9 @@ interface Simulacion {
   pedidos: string[];
   cuerpoToken: string;
   ticketNoVisible: boolean;
+  periodosEstado: number;
 }
-const sim: Simulacion = { tokenEstado: 200, propuestaEstado: 200, consultasHastaListo: 2, pedidos: [], cuerpoToken: '', ticketNoVisible: false };
+const sim: Simulacion = { tokenEstado: 200, propuestaEstado: 200, consultasHastaListo: 2, pedidos: [], cuerpoToken: '', ticketNoVisible: false, periodosEstado: 200 };
 let servidor: Server;
 let base = '';
 
@@ -43,9 +45,18 @@ before(async () => {
       };
       if (url.pathname.endsWith('/oauth2/token/')) {
         sim.cuerpoToken = cuerpo;
-        return sim.tokenEstado === 200 ? json(200, { access_token: 'token-demo', expires_in: 3600 }) : json(sim.tokenEstado, { error: 'invalid_grant' });
+        return sim.tokenEstado === 200
+          ? json(200, { access_token: 'token-demo', expires_in: 3600 })
+          : json(sim.tokenEstado, { error: 'invalid_grant', error_description: 'Usuario o clave SOL incorrectos para clave-sol-demo' });
       }
       if (req.headers.authorization !== 'Bearer token-demo') return json(401, {});
+      if (url.pathname.endsWith('/periodos')) {
+        if (sim.periodosEstado !== 200) {
+          res.writeHead(sim.periodosEstado, { 'Content-Type': 'text/html' });
+          return res.end('<html><body>Request Rejected</body></html>');
+        }
+        return json(200, [{ numEjercicio: '2026', lisPeriodos: [{ perTributario: '202609' }, { perTributario: '202610' }] }]);
+      }
       if (url.pathname.includes('/propuesta/')) {
         return sim.propuestaEstado === 200 ? json(200, { numTicket: '20260900000123' }) : json(sim.propuestaEstado, {});
       }
@@ -117,6 +128,36 @@ test('F05-03: SIRE caído responde «SUNAT no responde. Importa el archivo .txt 
   await assert.rejects(apagado.descargarPropuesta('20999000011', 'COMPRA', '202609', CREDENCIAL), (e: ErrorSire) => e.tipo === 'NO_DISPONIBLE');
 });
 
+test('Probar conexión: con token y periodos de RCE y RVIE la conexión queda lista, sin pedir propuestas', async () => {
+  Object.assign(sim, { tokenEstado: 200, periodosEstado: 200, pedidos: [] });
+  const r = await cliente().probar('20999000011', CREDENCIAL);
+  assert.equal(r.ok, true);
+  assert.equal(r.autenticacion.ok, true);
+  assert.match(r.autorizacion.detalle, /Compras \(RCE\): SUNAT respondió con 2 periodos/);
+  assert.ok(sim.pedidos.some((p) => p.includes('/padron/web/omisos/080000/periodos')));
+  assert.ok(sim.pedidos.some((p) => p.includes('/padron/web/omisos/140000/periodos')));
+  assert.ok(!sim.pedidos.some((p) => p.includes('/propuesta/')));
+});
+
+test('Probar conexión: si SUNAT rechaza el token muestra su mensaje sin las claves', async () => {
+  Object.assign(sim, { tokenEstado: 401 });
+  const r = await cliente().probar('20999000011', CREDENCIAL);
+  assert.equal(r.ok, false);
+  assert.equal(r.autenticacion.ok, false);
+  assert.match(r.autenticacion.detalle, /HTTP 401.*Usuario o clave SOL incorrectos/);
+  assert.ok(!JSON.stringify(r).includes(CREDENCIAL.clave_sol) && !JSON.stringify(r).includes(CREDENCIAL.client_secret));
+});
+
+test('Probar conexión: token correcto pero SIRE bloqueado indica qué revisar en Menú SOL', async () => {
+  Object.assign(sim, { tokenEstado: 200, periodosEstado: 403 });
+  const r = await cliente().probar('20999000011', CREDENCIAL);
+  assert.equal(r.ok, false);
+  assert.equal(r.autenticacion.ok, true);
+  assert.match(r.autorizacion.detalle, /código 403.*filtro de seguridad/);
+  assert.match(r.autorizacion.detalle, /MIGE RCE y RVIE/);
+  sim.periodosEstado = 200;
+});
+
 test('solo se permite hablar con servidores de SUNAT', () => {
   assert.throws(() => new SireCliente({ apiUrl: 'https://evil.example.com', tokenUrl: 'https://api-seguridad.sunat.gob.pe/v1/clientessol' }));
   assert.throws(() => new SireCliente({ apiUrl: 'http://127.0.0.1:1', tokenUrl: 'http://127.0.0.1:1' }));
@@ -180,5 +221,25 @@ test('el trabajo completo deja el archivo cifrado en el lote, registra el uso de
   } finally {
     await migracion.end();
     await worker.end();
+  }
+});
+
+test('la cola que crea el worker la puede usar la API (falla vista en Render el 19/11)', { skip: !process.env.TEST_WORKER_DATABASE_URL }, async () => {
+  const esquema = `cola_prueba_${Date.now()}`;
+  const urlWorker = new URL(process.env.TEST_WORKER_DATABASE_URL!);
+  urlWorker.searchParams.set('options', '-c role=rer_app');
+  const delWorker = new PgBoss({ connectionString: urlWorker.toString(), schema: esquema, max: 1, supervise: false, schedule: false });
+  const deLaApi = new PgBoss({ connectionString: process.env.TEST_DATABASE_URL!, schema: esquema, max: 1, supervise: false, schedule: false });
+  const api = new Pool({ connectionString: process.env.TEST_DATABASE_URL });
+  try {
+    await delWorker.start();
+    await delWorker.createQueue('descargar-sire');
+    await deLaApi.start();
+    assert.ok(await deLaApi.send('descargar-sire', { loteId: 'x' }));
+  } finally {
+    await delWorker.stop({ graceful: false });
+    await deLaApi.stop({ graceful: false });
+    await api.query(`DROP SCHEMA IF EXISTS ${esquema} CASCADE`).catch(() => undefined);
+    await api.end();
   }
 });
