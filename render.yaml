@@ -9,7 +9,7 @@ services:
     name: rer-control
     runtime: docker
     plan: free
-    region: virginia
+    region: ohio
     dockerfilePath: ./Dockerfile
     dockerContext: .
     healthCheckPath: /api/salud
