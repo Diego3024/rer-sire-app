@@ -9,7 +9,7 @@
     "test": "tsc -p tsconfig.json && node --test dist/*.test.js"
   },
   "dependencies": {
-    "@rer/compartido": "^0.2.0",
+    "@rer/compartido": "^0.4.0",
     "adm-zip": "^0.5.18",
     "pg": "^8.13.1",
     "pg-boss": "^10.1.5"

@@ -1,0 +1,38 @@
+# Blueprint de Render · RER Control (A27, despliegue para la revisión del curso).
+# Un solo servicio Docker: API, pantallas y worker. La base va en Neon (no caduca, a diferencia de la de Render).
+# Al crear el Blueprint, Render pide los dos valores marcados con «sync: false»:
+#   MIGRACION_URL: cadena de conexión del dueño de la base en Neon (postgresql://…?sslmode=require).
+#   SEMILLA_CLAVE: contraseña de los usuarios de demostración (mínimo 10 caracteres).
+# Las demás claves las genera Render y nadie necesita verlas.
+services:
+  - type: web
+    name: rer-control
+    runtime: docker
+    plan: free
+    region: virginia
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/salud
+    autoDeploy: true
+    buildFilter:
+      paths:
+        - "02. EJECUCIÓN/DESARROLLO/CODIGO_RER_SIRE/**"
+        - Dockerfile
+        - .dockerignore
+    envVars:
+      - key: MIGRACION_URL
+        sync: false
+      - key: SEMILLA_CLAVE
+        sync: false
+      - key: JWT_SECRETO
+        generateValue: true
+      - key: CLAVE_MAESTRA
+        generateValue: true
+      - key: RER_APP_CLAVE
+        generateValue: true
+      - key: RER_WORKER_CLAVE
+        generateValue: true
+      - key: SMTP_HOST
+        value: desactivado
+      - key: COOKIE_SEGURA
+        value: "true"

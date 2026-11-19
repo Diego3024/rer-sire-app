@@ -1,0 +1,7 @@
+*
+!02. EJECUCIÓN/DESARROLLO/CODIGO_RER_SIRE
+**/node_modules
+**/dist
+**/coverage
+**/.env
+**/*.log

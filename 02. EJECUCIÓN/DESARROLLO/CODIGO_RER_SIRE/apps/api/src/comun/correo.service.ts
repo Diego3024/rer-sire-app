@@ -1,4 +1,4 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import nodemailer, { Transporter } from 'nodemailer';
 import { CONFIG, Config } from '../config';
 
@@ -17,6 +17,10 @@ export class CorreoService {
   }
 
   async enviar(m: Mensaje): Promise<void> {
+    if (this.config.smtpHost === 'desactivado') {
+      new Logger('Correo').warn(`Correo a ${m.para} no enviado: el envío está desactivado en este despliegue.`);
+      return;
+    }
     await this.transporte.sendMail({ from: this.config.remitente, to: m.para, subject: m.asunto, text: m.texto });
   }
 }

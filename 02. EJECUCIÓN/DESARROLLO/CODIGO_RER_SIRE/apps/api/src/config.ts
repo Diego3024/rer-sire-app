@@ -19,10 +19,13 @@ export function leerConfig() {
     databaseUrl: obligatorio('DATABASE_URL'),
     jwtSecreto,
     claveMaestra,
-    puerto: Number(process.env.API_PUERTO ?? 3100),
+    // En la nube, Render asigna PORT y la API escucha en todas las interfaces (API_HOST=0.0.0.0).
+    puerto: Number(process.env.PORT ?? process.env.API_PUERTO ?? 3100),
+    host: process.env.API_HOST ?? '127.0.0.1',
     webUrl: process.env.WEB_URL ?? 'http://localhost:5180',
     cookieSegura: process.env.COOKIE_SEGURA !== 'false',
     limiteIngresosPorMinuto: Number(process.env.LIMITE_INGRESOS_POR_MINUTO ?? 10),
+    // SMTP_HOST=desactivado: no se envían correos (despliegue de demostración sin servidor de correo).
     smtpHost: process.env.SMTP_HOST ?? '127.0.0.1',
     smtpPuerto: Number(process.env.SMTP_PUERTO ?? 1030),
     remitente: process.env.CORREO_REMITENTE ?? 'RER Control <no-responder@estudioabc.test>',
