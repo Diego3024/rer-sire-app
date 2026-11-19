@@ -15,17 +15,26 @@ function obligatoria(nombre) {
   return valor;
 }
 
-const urlDueno = obligatoria('MIGRACION_URL');
-const claves = { rer_app: obligatoria('RER_APP_CLAVE'), rer_worker: obligatoria('RER_WORKER_CLAVE') };
-
-/** Misma base y servidor que el dueño, otro usuario. Sin el pooler: pg-boss necesita una sesión directa. */
-function urlDe(usuario, clave) {
-  const u = new URL(urlDueno);
-  u.username = usuario;
-  u.password = clave;
+/**
+ * La cadena se usa tal como la copia Neon, con o sin pooler: siempre se va a la conexión directa
+ * (pg-boss y las migraciones necesitan una sesión propia), con SSL y sin channel_binding.
+ */
+function directa(texto) {
+  const u = new URL(texto);
   u.hostname = u.hostname.replace('-pooler.', '.');
   if (!u.searchParams.has('sslmode')) u.searchParams.set('sslmode', 'require');
   u.searchParams.delete('channel_binding');
+  return u;
+}
+
+const urlDueno = directa(obligatoria('MIGRACION_URL').trim()).toString();
+const claves = { rer_app: obligatoria('RER_APP_CLAVE'), rer_worker: obligatoria('RER_WORKER_CLAVE') };
+
+/** Misma base y servidor que el dueño, otro usuario. */
+function urlDe(usuario, clave) {
+  const u = directa(urlDueno);
+  u.username = usuario;
+  u.password = clave;
   return u.toString();
 }
 
