@@ -25,18 +25,28 @@ const CATEGORIAS: Record<string, string> = {
   ASIGNACION: 'Cartera',
   ESTADO: 'Estados del mes',
   INGESTA: 'Cargas',
+  REVISION: 'Revisión',
+  ELIMINACION: 'Eliminaciones',
+  REGLA: 'Reglas',
 };
+
+const ESTADO_COMPROBANTE: Record<string, string> = { POR_REVISAR: 'Por revisar', CONTABILIZADA: 'Contabilizada', EXCLUIDA: 'Excluida' };
+const estadoDe = (x: string) => ESTADO_COMPROBANTE[x] ?? nombreEstado(x);
 
 function resumen(e: Evento): string {
   const d = e.detalle;
   const partes: string[] = [];
+  if (typeof d.documento === 'string') partes.push(`${d.documento}${typeof d.ruc === 'string' && d.ruc ? ` · RUC ${d.ruc}` : ''}${d.total !== undefined ? ` · S/ ${Number(d.total).toFixed(2)}` : ''}`);
+  if (typeof d.codigo === 'string' && typeof d.version === 'number') partes.push(`Regla ${d.codigo} v${d.version}`);
   if (typeof d.motivo === 'string') partes.push(d.motivo);
   if (typeof d.anio_mes === 'string') partes.push(nombrePeriodo(d.anio_mes));
-  if (typeof d.desde === 'string' && typeof d.hacia === 'string') partes.push(`${nombreEstado(d.desde)} → ${nombreEstado(d.hacia)}`);
+  if (typeof d.desde === 'string' && typeof d.hacia === 'string') partes.push(`${estadoDe(d.desde)} → ${estadoDe(d.hacia)}`);
   if (typeof d.campo === 'string') partes.push(`${d.campo}: «${d.anterior ?? '—'}» → «${d.nuevo ?? '—'}»`);
   if (typeof d.rol === 'string') partes.push(`Rol ${d.rol}`);
   if (typeof d.tipo === 'string') partes.push(d.tipo === 'TITULAR' ? 'Titular' : 'Apoyo');
   if (typeof d.nuevos === 'number') partes.push(`${d.nuevos} nuevos, ${d.se_mantienen} se mantienen, ${d.excluidos_sire} excluidos en SIRE`);
+  if (typeof d.alertas === 'number') partes.push(`${d.alertas} ${d.alertas === 1 ? 'alerta' : 'alertas'}`);
+  if (typeof d.condicion === 'string') partes.push(`RUC ${d.ruc} · ${d.condicion}`);
   if (typeof d.mensaje === 'string') partes.push(d.mensaje);
   if (typeof d.permiso === 'string') partes.push(`Permiso que faltó: ${d.permiso}`);
   if (typeof d.correo === 'string' && e.categoria === 'ACCESO') partes.push(d.correo);

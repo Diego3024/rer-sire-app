@@ -2,7 +2,8 @@ import { nombrePeriodo, TRANSICIONES, type EstadoPeriodo, type Transicion } from
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ErrorApi } from '../api';
-import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
+import { useAvisos } from '../componentes/avisos';
+import { Aviso, Campo, Cargando, Insignia, Migas, Modal, useEnvio } from '../componentes/ui';
 import { fecha, fechaHora, hoyLima, nombreEstado } from '../formato';
 import { useSesion } from '../sesion';
 import { ComprobantesDelMes } from './Comprobantes';
@@ -51,7 +52,7 @@ export function Empresa() {
   const [ficha, setFicha] = useState<Ficha | null>(null);
   const [mes, setMes] = useState<DetallePeriodo | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
-  const [mensaje, setMensaje] = useState<string | null>(null);
+  const avisar = useAvisos();
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const abrirMes = useEnvio();
 
@@ -73,18 +74,19 @@ export function Empresa() {
 
   const terminar = (texto?: string) => {
     setDialogo(null);
-    if (texto) setMensaje(texto);
+    if (texto) avisar({ tipo: 'exito', texto });
     void cargar();
   };
 
-  if (error) return <><Link to="/empresas" className="enlace">← Empresas</Link><Aviso tipo="error">{error}</Aviso></>;
+  const migas = <Migas pasos={[{ texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' }, { texto: ficha?.razonSocial ?? 'Empresa' }]} />;
+  if (error) return <>{migas}<Aviso tipo="error">{error}</Aviso></>;
   if (!ficha) return <Cargando />;
   const activa = ficha.estado === 'ACTIVO';
   const acciones = mes ? TRANSICIONES.filter((t) => t.desde === mes.estado && puede(t.permiso)) : [];
 
   return (
     <>
-      <Link to="/empresas" className="enlace">← Empresas</Link>
+      {migas}
       <div className="encabezado">
         <div>
           <h1>{ficha.razonSocial}</h1>
@@ -97,7 +99,6 @@ export function Empresa() {
           {puede('empresas.gestionar') && !activa && <button type="button" className="boton" onClick={() => setDialogo({ tipo: 'reactivar' })}>Reactivar</button>}
         </div>
       </div>
-      {mensaje && <Aviso tipo="exito">{mensaje}</Aviso>}
       {!activa && <Aviso tipo="atencion">Dada de baja el {fecha(ficha.fechaBaja)}: {ficha.motivoBaja}. Su historial se conserva.</Aviso>}
 
       <div className="rejilla">

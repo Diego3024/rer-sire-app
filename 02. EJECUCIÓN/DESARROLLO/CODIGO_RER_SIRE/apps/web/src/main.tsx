@@ -1,7 +1,8 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
-import { Marco } from './componentes/Marco';
+import { ProveedorAvisos } from './componentes/avisos';
+import { Marco, temaInicial } from './componentes/Marco';
 import { Cargando } from './componentes/ui';
 import { Bitacora } from './paginas/Bitacora';
 import { ListaComprobantes } from './paginas/Comprobantes';
@@ -10,6 +11,7 @@ import { Empresas } from './paginas/Empresas';
 import { Ingreso } from './paginas/Ingreso';
 import { MiCuenta } from './paginas/MiCuenta';
 import { Recuperar, Restablecer } from './paginas/Recuperacion';
+import { Reglas } from './paginas/Reglas';
 import { Usuarios } from './paginas/Usuarios';
 import { ProveedorSesion, useSesion } from './sesion';
 import './estilos.css';
@@ -32,6 +34,7 @@ function Rutas() {
         <Route path="/empresas" element={<Empresas />} />
         <Route path="/empresas/:id" element={<Empresa />} />
         <Route path="/empresas/:id/comprobantes/:registro" element={<ListaComprobantes />} />
+        {puede('empresas.ver') && <Route path="/reglas" element={<Reglas />} />}
         {puede('usuarios.ver') && <Route path="/usuarios" element={<Usuarios />} />}
         {puede('bitacora.ver') && <Route path="/bitacora" element={<Bitacora />} />}
         <Route path="/mi-cuenta" element={<MiCuenta />} />
@@ -41,11 +44,15 @@ function Rutas() {
   );
 }
 
+document.documentElement.dataset.tema = temaInicial();
+
 createRoot(document.getElementById('raiz')!).render(
   <StrictMode>
     <BrowserRouter>
       <ProveedorSesion>
-        <Rutas />
+        <ProveedorAvisos>
+          <Rutas />
+        </ProveedorAvisos>
       </ProveedorSesion>
     </BrowserRouter>
   </StrictMode>,

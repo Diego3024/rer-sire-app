@@ -8,6 +8,7 @@ import { Contexto, DbService } from '../comun/db.service';
 import type { OrigenPeticion, UsuarioActual } from '../comun/peticion';
 import { textoDelArchivo } from './archivo-sire';
 import { ColaService } from './cola.service';
+import { aplicarReglas } from '../revision/motor-reglas';
 
 export const MOTIVO_EXCLUIDO_SIRE = 'Excluido en SIRE';
 const ESTADOS_EDITABLES = ['PENDIENTE', 'PROCESADO_CON_OBSERVACIONES'];
@@ -184,6 +185,8 @@ export class IngestaService {
         [clienteId, periodo.id, lote.registro, cars, MOTIVO_EXCLUIDO_SIRE],
       );
       const nuevos = insertados.rowCount ?? 0;
+      // A14: las reglas vigentes revisan el mes completo y dejan alertas; no cambian ningún estado.
+      const reglas = await aplicarReglas(db, clienteId, periodo.id);
       await db.query(
         `UPDATE lote_ingesta SET estado = 'COMPLETADO', aplicado_en = now(), filas = NULL,
                 nuevos = $2, se_mantienen = $3, excluidos_sire = $4 WHERE id = $1`,
@@ -196,6 +199,7 @@ export class IngestaService {
             lote: loteId, registro: lote.registro, origen: lote.origen, archivo: lote.nombre_archivo, hash: lote.hash_sha256,
             filas_leidas: lote.filas_leidas, filas_rechazadas: lote.filas_rechazadas,
             nuevos, se_mantienen: cars.length - nuevos, excluidos_sire: excluidos.rowCount ?? 0,
+            reglas: reglas.reglas, alertas: reglas.alertas,
           },
           ip: origen.ip,
         },
@@ -237,46 +241,75 @@ export class IngestaService {
    * Lista con la vista resumida (la de SISCONT): las columnas de SIRE tal como vienen y una fila de totales
    * en soles de todo el filtro, no solo de la página. «Todos» no suma los excluidos.
    */
-  comprobantes(ctx: Contexto, clienteId: string, anioMes: string, f: { registro: Registro; estado?: string; pagina: number; porPagina: number }) {
+  comprobantes(ctx: Contexto, clienteId: string, anioMes: string, f: { registro: Registro; estado?: string; alerta?: string; buscar?: string; pagina: number; porPagina: number }) {
     return this.db.transaccion(ctx, async (db) => {
-      const filtro = `c.cliente_id = $1 AND p.anio_mes = $2 AND c.registro = $3`;
+      const base = `c.cliente_id = $1 AND p.anio_mes = $2 AND c.registro = $3`;
+      // $4 estado, $5 alerta (TODAS, una severidad o el código de una regla), $6 texto a buscar.
+      const filtros = `${base}
+            AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM alerta a JOIN regla r ON r.id = a.regla_id
+                  WHERE a.comprobante_id = c.id AND ($5 = 'TODAS' AND r.severidad <> 'INFO' OR r.codigo = $5 OR r.severidad = $5)))
+            AND ($6::text IS NULL OR (c.serie || '-' || c.numero) ILIKE '%' || $6 || '%' OR c.ruc_contraparte ILIKE '%' || $6 || '%'
+                 OR c.razon_social_contraparte ILIKE '%' || $6 || '%')`;
+      const params = [clienteId, anioMes, f.registro, f.estado ?? null, f.alerta ?? null, f.buscar?.trim() || null];
       const resumen = await db.query(
         `SELECT c.estado_revision AS estado, count(*)::int AS cantidad, sum(c.base_gravada)::float AS base,
                 sum(c.igv)::float AS igv, sum(c.no_gravado)::float AS "noGravado", sum(c.total)::float AS total
-           FROM comprobante c JOIN periodo p ON p.id = c.periodo_id WHERE ${filtro} GROUP BY c.estado_revision`,
+           FROM comprobante c JOIN periodo p ON p.id = c.periodo_id WHERE ${base} GROUP BY c.estado_revision`,
+        [clienteId, anioMes, f.registro],
+      );
+      const alertas = await db.query(
+        `SELECT r.codigo, r.nombre, r.severidad, count(DISTINCT a.comprobante_id)::int AS cantidad
+           FROM alerta a JOIN regla r ON r.id = a.regla_id JOIN comprobante c ON c.id = a.comprobante_id JOIN periodo p ON p.id = c.periodo_id
+          WHERE ${base} GROUP BY r.codigo, r.nombre, r.severidad
+          ORDER BY CASE r.severidad WHEN 'CRITICA' THEN 0 WHEN 'ALTA' THEN 1 WHEN 'MEDIA' THEN 2 ELSE 3 END, r.nombre`,
         [clienteId, anioMes, f.registro],
       );
       const { rows } = await db.query(
         `SELECT c.id, c.tipo_comprobante AS tipo, t.nombre AS "tipoNombre", c.serie, c.numero,
                 c.tipo_doc_contraparte AS "tipoDoc", c.ruc_contraparte AS "nroDoc", c.razon_social_contraparte AS "razonSocial",
                 c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", c.tasa_igv::float AS "tasaIgv",
-                c.ruc_contraparte_valido AS "rucValido", l.origen, c.datos_origen AS "datosOrigen", count(*) OVER ()::int AS "totalFilas"
+                c.ruc_contraparte_valido AS "rucValido", l.origen, c.datos_origen AS "datosOrigen",
+                coalesce((SELECT json_agg(json_build_object('codigo', r.codigo, 'nombre', r.nombre, 'version', r.version,
+                                                            'severidad', r.severidad, 'mensaje', a.mensaje)
+                                  ORDER BY CASE r.severidad WHEN 'CRITICA' THEN 0 WHEN 'ALTA' THEN 1 WHEN 'MEDIA' THEN 2 ELSE 3 END)
+                            FROM alerta a JOIN regla r ON r.id = a.regla_id WHERE a.comprobante_id = c.id), '[]') AS alertas,
+                count(*) OVER ()::int AS "totalFilas"
            FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
            JOIN lote_ingesta l ON l.id = c.lote_id
            LEFT JOIN tipo_comprobante t ON t.codigo = c.tipo_comprobante
-          WHERE ${filtro} AND ($4::text IS NULL OR c.estado_revision = $4)
+          WHERE ${filtros} AND ($4::text IS NULL OR c.estado_revision = $4)
           ORDER BY c.fecha_emision, c.serie, c.numero
-          LIMIT $5 OFFSET $6`,
-        [clienteId, anioMes, f.registro, f.estado ?? null, f.porPagina, (f.pagina - 1) * f.porPagina],
+          LIMIT $7 OFFSET $8`,
+        [...params, f.porPagina, (f.pagina - 1) * f.porPagina],
       );
 
       // Cada importe se pasa a soles con el tipo de cambio de SIRE; las notas de crédito informadas en positivo restan.
       const importe = (n: number) => `coalesce(nullif(replace(c.datos_origen ->> $${n}, ',', ''), '')::numeric, 0)`;
       const sumables = columnasTotalizables(f.registro);
       const claves = [...sumables.map((c) => c.clave), 'Total CP'];
-      const signo = `CASE WHEN c.total < 0 AND ${importe(claves.length + 4)} > 0 THEN -1 ELSE 1 END`;
+      const desde = params.length + 1;
+      const signo = `CASE WHEN c.total < 0 AND ${importe(desde + claves.length - 1)} > 0 THEN -1 ELSE 1 END`;
       const totales = await db.query(
         `SELECT count(*)::int AS cantidad,
-                ${sumables.map((_, i) => `coalesce(sum(${signo} * round(${importe(i + 5)} * CASE WHEN c.moneda = 'PEN' THEN 1 ELSE c.tipo_cambio END, 2)), 0)::float AS c${i}`).join(',\n                ')}
+                ${sumables.map((_, i) => `coalesce(sum(${signo} * round(${importe(desde + i)} * CASE WHEN c.moneda = 'PEN' THEN 1 ELSE c.tipo_cambio END, 2)), 0)::float AS c${i}`).join(',\n                ')}
            FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
-          WHERE ${filtro} AND (CASE WHEN $4::text IS NULL THEN c.estado_revision <> 'EXCLUIDA' ELSE c.estado_revision = $4 END)`,
-        [clienteId, anioMes, f.registro, f.estado ?? null, ...claves],
+          WHERE ${filtros} AND (CASE WHEN $4::text IS NULL THEN c.estado_revision <> 'EXCLUIDA' ELSE c.estado_revision = $4 END)`,
+        [...params, ...claves],
       );
       const fila = totales.rows[0];
+      // Para «seleccionar todos los del filtro» en las acciones masivas, aunque estén en otras páginas.
+      const todos = await db.query<{ id: string }>(
+        `SELECT c.id FROM comprobante c JOIN periodo p ON p.id = c.periodo_id
+          WHERE ${filtros} AND ($4::text IS NULL OR c.estado_revision = $4)
+          ORDER BY c.fecha_emision, c.serie, c.numero LIMIT 2000`,
+        params,
+      );
 
       const columnas = COLUMNAS_RESUMIDAS[f.registro];
       return {
         resumen: resumen.rows,
+        alertas: alertas.rows,
+        ids: todos.rows.map((r) => r.id),
         columnas,
         totalFilas: rows[0]?.totalFilas ?? 0,
         filas: rows.map(({ totalFilas: _t, datosOrigen, ...r }) => ({
@@ -310,6 +343,11 @@ export class IngestaService {
                 CASE WHEN r.id IS NULL THEN NULL ELSE json_build_object('id', r.id, 'serie', r.serie, 'numero', r.numero, 'total', r.total::float) END AS referencia,
                 c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", c.estado_sunat AS "estadoSunat",
                 c.fila_origen AS "filaOrigen", c.datos_origen AS "datosOrigen",
+                c.decidido_en AS "decididoEn", du.nombre AS "decididoPor",
+                coalesce((SELECT json_agg(json_build_object('codigo', g.codigo, 'nombre', g.nombre, 'version', g.version,
+                                                            'severidad', g.severidad, 'descripcion', g.descripcion, 'mensaje', a.mensaje)
+                                  ORDER BY CASE g.severidad WHEN 'CRITICA' THEN 0 WHEN 'ALTA' THEN 1 WHEN 'MEDIA' THEN 2 ELSE 3 END)
+                            FROM alerta a JOIN regla g ON g.id = a.regla_id WHERE a.comprobante_id = c.id), '[]') AS alertas,
                 json_build_object('origen', l.origen, 'archivo', l.nombre_archivo, 'fechaHora', l.aplicado_en, 'usuario', u.nombre, 'layout', l.version_layout) AS lote
            FROM comprobante c
            JOIN periodo p ON p.id = c.periodo_id
@@ -317,6 +355,7 @@ export class IngestaService {
            JOIN usuario u ON u.id = l.usuario_id
            LEFT JOIN tipo_comprobante t ON t.codigo = c.tipo_comprobante
            LEFT JOIN comprobante r ON r.id = c.comprobante_referencia_id
+           LEFT JOIN usuario du ON du.id = c.decidido_por
           WHERE c.id = $1 AND c.cliente_id = $2 AND p.anio_mes = $3`,
         [comprobanteId, clienteId, anioMes],
       );

@@ -16,7 +16,8 @@ Row Level Security. Modelo de datos según el A07.
 | A11 Importación SIRE .txt/.csv | Construida y probada | `packages/compartido/src/sire.ts`, `apps/api/src/ingesta`, `db/migraciones/006` |
 | A12 Integración API SIRE | Construida y probada con un SUNAT simulado; falta la prueba con las credenciales reales | `apps/worker/src/sire-cliente.ts`, `apps/worker/src/descarga.ts` |
 | A13 Normalización y mapeo de datos RER | Construida y probada | `packages/compartido/src/sire.ts`, `db/migraciones/007`, ficha del comprobante en la web |
-| A14 en adelante | Pendiente | — |
+| A14 Reglas versionadas y gestión de excepciones | Construida y probada | `apps/api/src/revision`, `db/migraciones/008`, páginas de comprobantes y reglas en la web |
+| A15 en adelante | Pendiente | — |
 
 ## Requisitos
 
@@ -68,6 +69,7 @@ Las pruebas de la API usan la base `rer_sire_test`, que se vacía y se migra en 
 | `apps/api/test/a10-cartera-y-periodos.test.ts` | RF-02, RF-03, RF-16, RF-19, RF-20, RF-21, RS-02 |
 | `apps/api/test/a11-importacion-sire.test.ts` | F05-04 a F05-09, F06-01 a F06-03, F10-01, F16-02 (1 050 comprobantes) y el lado de la API de la descarga |
 | `apps/api/test/a13-normalizacion.test.ts` | F10-01 a F10-03; desglose por destino; notas de crédito enlazadas y en negativo; descuentos; IGV 10 %; RUC no válido |
+| `apps/api/test/a14-reglas-y-revision.test.ts` | F07-01 a F07-05, F08-01 a F08-07, F09-01 y F09-02; versiones de reglas con aprobación; proveedores observados |
 | `apps/worker/src/descarga.test.ts` | F05-01 y F05-03 contra un SUNAT simulado; credenciales rechazadas; solo servidores de SUNAT; cortocircuito |
 | `packages/compartido/src/compartido.test.ts` | RUC, matriz de permisos, reglas de contraseña, periodos y lector de archivos SIRE |
 
@@ -81,7 +83,7 @@ db/
 packages/compartido/  matriz de permisos, validación de RUC, estados del periodo, esquemas de entrada
 apps/api/        NestJS: identidad (A09), cartera y periodos (A10), bitácora
 apps/worker/     pg-boss: apertura automática del mes (RF-21) y descarga de SIRE por API (A12)
-apps/web/        React + Vite: ingreso, empresas, ficha de empresa, usuarios, bitácora, mi cuenta
+apps/web/        React + Vite: ingreso, empresas, ficha de empresa, comprobantes, reglas, usuarios, bitácora, mi cuenta
 ```
 
 ## Seguridad aplicada (A05 §8 y A09)
@@ -123,3 +125,14 @@ apps/web/        React + Vite: ingreso, empresas, ficha de empresa, usuarios, bi
   izquierda; RUC y razón social del contribuyente, fechas y el tramo tributario con Moneda (BI Gravado DG a Total CP
   en compras, BI Gravada a Total CP en ventas), que se muestra siempre aunque esté en cero. Los importes van como los
   trae SIRE y la fila de totales suma ese tramo en soles, sin los excluidos (`packages/compartido/src/vista-sire.ts`).
+- Reglas (A14): 14 reglas que solo alertan (duplicado, proveedor observado, RUC inválido, nota de crédito mayor o sin
+  origen, IGV descuadrado, moneda extranjera, monto inusual, sin crédito fiscal, fecha fuera del mes, importación,
+  IGV 10 %, anulado y salto de correlativo). Cada cambio crea una versión con motivo; el administrador o el contador la
+  proponen y el contador la aprueba. Cada alerta guarda la versión que la generó y se recalcula al cargar o con
+  «Aplicar reglas».
+- Revisión (A14): Por revisar, Contabilizada y Excluida (motivo obligatorio), una a una o en bloque, con «Deshacer».
+  Eliminar borra el comprobante tras escribir ELIMINAR y deja una línea en la bitácora; vuelve como «Por revisar» si se
+  trae otra vez de SIRE. Se decide mientras el mes está en preparación; en revisión, solo el contador.
+- Experiencia de uso: migas de pan, avisos que confirman cada acción, ayuda contextual, estados vacíos con el paso
+  siguiente, atajos de teclado (`/` busca, `Esc` cierra, `?` muestra los atajos), modo oscuro, menú plegable en celular
+  y foco visible para usar el sistema con teclado.

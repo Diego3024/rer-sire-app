@@ -206,7 +206,8 @@ describe('sincronización por CAR (RF-22)', () => {
       const ok = await db.query(`UPDATE comprobante SET estado_revision = 'POR_REVISAR' WHERE cliente_id = $1`, [e.empresa.id]);
       expect(ok.rowCount).toBe(13);
       await db.query('ROLLBACK');
-      await expect(db.query(`DELETE FROM comprobante WHERE cliente_id = $1`, [e.empresa.id])).rejects.toThrow(/permission denied/);
+      // RF-23 (A14) permite eliminar, pero solo dentro del contexto de la empresa: sin él, el aislamiento no deja borrar nada.
+      expect((await db.query(`DELETE FROM comprobante WHERE cliente_id = $1`, [e.empresa.id])).rowCount).toBe(0);
     } finally {
       await db.end();
     }
