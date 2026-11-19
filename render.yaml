@@ -16,7 +16,7 @@ services:
     autoDeploy: true
     buildFilter:
       paths:
-        - "02. EJECUCIÓN/DESARROLLO/CODIGO_RER_SIRE/**"
+        - "02. EJECUCI*/DESARROLLO/CODIGO_RER_SIRE/**"
         - Dockerfile
         - .dockerignore
     envVars:
