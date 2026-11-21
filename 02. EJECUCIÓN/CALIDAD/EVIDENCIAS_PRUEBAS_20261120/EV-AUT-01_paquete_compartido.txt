@@ -1,0 +1,24 @@
+RER Control · versión 0.4.0 · commit 8028ba7 · ejecutado el 20/11/2026 20:31 (hora de Lima) · Node v22.23.4 · PostgreSQL 16 (Docker local)
+
+✔ RUC: dígito verificador (0.714196ms)
+✔ permisos: la unión de Contador y Administrador (0.19197ms)
+✔ contraseña: longitud y comunes (0.160681ms)
+✔ periodo: nombre y mes que se abre el día 1 (0.187303ms)
+✔ SIRE: lee ventas CSV con BOM y convierte a céntimos (1.145139ms)
+✔ SIRE: el mismo contenido separado por | se lee igual (TXT) (0.232946ms)
+✔ SIRE: filas inválidas van al reporte (con su CAR) y el resto se carga (0.865751ms)
+✔ SIRE: formato desconocido y varias empresas se rechazan (0.992499ms)
+✔ SIRE: una fila editada (serie, número o RUC distinto del CAR) no se carga (0.393237ms)
+✔ SIRE: el total que no cuadra o que falta, y la moneda borrada con tipo de cambio, se rechazan (0.444416ms)
+✔ SIRE: sin la columna Moneda o sin RUC propio no se carga (0.27412ms)
+✔ SIRE: acepta el CSV guardado por Excel (punto y coma, coma decimal, ceros perdidos, fecha d/mm, fila de totales) (0.181087ms)
+✔ SIRE: un CAR o un RUC que Excel dejó en notación científica se recupera si coincide; si no, se explica (0.240719ms)
+✔ céntimos sin errores de redondeo (0.064124ms)
+ℹ tests 14
+ℹ suites 0
+ℹ pass 14
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 56.8659

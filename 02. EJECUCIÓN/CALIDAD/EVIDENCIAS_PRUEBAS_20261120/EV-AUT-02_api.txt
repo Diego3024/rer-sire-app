@@ -1,0 +1,123 @@
+RER Control · versión 0.4.0 · commit 8028ba7 · ejecutado el 20/11/2026 20:31 (hora de Lima) · Node v22.23.4 · PostgreSQL 16 (Docker local)
+
+PASS test/a14-reglas-y-revision.test.ts (5.892 s)
+  reglas que alertan (F07, RF-09 y RF-10)
+    ✓ F07-01 a F07-05: duplicado, No Habido, nota de crédito mayor, IGV 10 % y la alerta no cambia el estado (380 ms)
+    ✓ ventas: salto de correlativo, anulado, moneda extranjera y fecha fuera del mes (196 ms)
+    ✓ compra con monto inusual, boleta sin crédito fiscal y RUC inválido (212 ms)
+  revisión de compras (F08, RF-11 y RF-23)
+    ✓ F08-01 a F08-04: contabilizar varias a la vez, excluir con motivo obligatorio y revertir (250 ms)
+    ✓ F08-05 y F08-07: eliminar deja una línea en la auditoría y al volver a traer de SIRE regresa «Por revisar» (309 ms)
+    ✓ F08-06: en un mes validado no se decide ni se elimina; en revisión solo el contador (266 ms)
+    ✓ el administrador no decide sobre comprobantes y otro practicante no ve la empresa (453 ms)
+  revisión de ventas (F09, RF-12)
+    ✓ F09-01 y F09-02: llegan contabilizadas y se desmarca una venta ajena con motivo (188 ms)
+  reglas versionadas (RF-09, RC-1)
+    ✓ el administrador propone una versión, el contador la aprueba y las alertas nuevas apuntan a esa versión (375 ms)
+    ✓ una regla desactivada deja de alertar y el practicante no puede proponer versiones (240 ms)
+    ✓ proveedores observados: se agregan y retiran con bitácora; duplicados no (91 ms)
+
+  console.log
+    F16-02: 1 050 comprobantes en 1.7 s
+
+      at Object.<anonymous> (test/a11-importacion-sire.test.ts:277:13)
+
+PASS test/a11-importacion-sire.test.ts
+  importación por archivo (RF-04, RF-05)
+    ✓ F05-05: un .csv válido de ventas muestra el resumen y, al aplicarlo, las ventas llegan contabilizadas (201 ms)
+    ✓ F05-04 y F10-01: un .txt de compras llega por revisar y el courier en dólares se convierte con el tipo de cambio de SIRE (205 ms)
+    ✓ acepta el .zip que entrega SIRE (113 ms)
+    ✓ F05-06: un archivo de otro periodo o de otra empresa no carga nada (147 ms)
+    ✓ F05-09: las filas inválidas van al reporte de errores y el resto se carga (141 ms)
+    ✓ F05-08: un archivo de más de 10 MB se rechaza (148 ms)
+    ✓ un mes enviado a revisión no acepta cargas; el practicante sin la empresa y el administrador reciben 403 (297 ms)
+  sincronización por CAR (RF-22)
+    ✓ F05-07: el mismo archivo dos veces avisa que está repetido y no duplica comprobantes (218 ms)
+    ✓ F06-01 y F06-02: los que ya no están en SIRE pasan a «Excluido en SIRE», los que siguen conservan su estado y los nuevos llegan por revisar (326 ms)
+    ✓ el resumen previo lista los que salen; una fila editada o dañada no deja su comprobante como «Excluido en SIRE» (234 ms)
+    ✓ acepta el archivo abierto y guardado en Excel (punto y coma, tipo sin cero, fecha d/mm y fila de totales) (138 ms)
+    ✓ F06-03: cancelar en el resumen previo no cambia ningún comprobante (142 ms)
+    ✓ los montos que vienen de SUNAT no se pueden modificar; el estado de revisión sí (142 ms)
+  alto volumen (RF-18, RNF-02)
+    ✓ F16-02: 1 050 comprobantes (450 compras y 600 ventas) se cargan en menos de 60 segundos (1881 ms)
+  descarga por la API de SIRE: lado de la API (RF-06, A12)
+    ✓ sin credenciales SIRE se pide importar el archivo; con credenciales se crea el lote y se encola (203 ms)
+
+PASS test/a10-cartera-y-periodos.test.ts
+  empresas (RF-02, RF-20)
+    ✓ registra una empresa RER con RUC válido y la deja en la bitácora (29 ms)
+    ✓ rechaza un RUC con dígito verificador inválido y un RUC repetido (18 ms)
+    ✓ la base también rechaza un RUC inválido aunque se salte la API (20 ms)
+    ✓ edita la razón social con valor anterior y nuevo en la bitácora (23 ms)
+    ✓ la baja conserva el historial, retira asignaciones y elimina la credencial; se puede reactivar (223 ms)
+    ✓ la base no permite borrar una empresa: solo darla de baja (23 ms)
+  cartera: titular y apoyo temporal (RF-19)
+    ✓ asigna titular, cambia de titular y conserva el historial con motivo (116 ms)
+    ✓ el titular debe ser practicante; el apoyo puede ser el contador; solo un apoyo a la vez (115 ms)
+    ✓ si el titular no vuelve, el apoyo pasa a titular (127 ms)
+    ✓ el practicante solo ve sus empresas en la lista (135 ms)
+  credenciales SIRE (RS-02)
+    ✓ se guardan cifradas, nunca se devuelven y el reemplazo queda en la bitácora (46 ms)
+    ✓ «Probar conexión» pide credenciales registradas y respeta el acceso por cliente (116 ms)
+  periodos (RF-03, RF-16, RF-21)
+    ✓ crea el mes con el vencimiento del cronograma SUNAT según el último dígito del RUC (129 ms)
+    ✓ vencimientos 2026 conocidos: setiembre con dígito 0 vence el 16/10 y con 9 el 23/10 (20 ms)
+    ✓ RF-21: el proceso del día 1 crea el mes de todas las empresas activas, una sola vez y sin las dadas de baja (134 ms)
+    ✓ RF-16: recorre los estados con motivo obligatorio al devolver y al reabrir (190 ms)
+    ✓ la lista muestra el estado y el vencimiento del periodo elegido en la barra superior (130 ms)
+
+PASS test/a09-autenticacion.test.ts
+  F-01 ingreso
+    ✓ mensaje único sin revelar qué falló (202 ms)
+    ✓ CP-01: cada rol recibe solo sus permisos en GET /api/mi-cuenta (250 ms)
+  F-02 segundo factor
+    ✓ CP-04: un Contador sin código de verificación no obtiene token de acceso (96 ms)
+    ✓ el Administrador sin código activado debe activarlo antes de entrar (303 ms)
+    ✓ el practicante puede activarlo de forma opcional desde Mi cuenta (337 ms)
+  F-03 bloqueo
+    ✓ CP-03: 5 contraseñas incorrectas bloquean 15 minutos; el sexto intento correcto también se rechaza (381 ms)
+  F-04 primer ingreso
+    ✓ la contraseña temporal obliga a crear una nueva que cumpla las reglas (234 ms)
+  F-05 recuperación
+    ✓ responde igual exista o no el correo; el enlace sirve una sola vez (148 ms)
+    ✓ el enlace vencido no sirve (50 ms)
+  F-06 y F-07 sesiones
+    ✓ cambiar la contraseña pide la actual y cierra las demás sesiones (297 ms)
+    ✓ cerrar sesión revoca el token de refresco (98 ms)
+    ✓ 30 minutos sin actividad cierran la sesión (109 ms)
+    ✓ extra: un token de refresco reutilizado cierra todas las sesiones del usuario (159 ms)
+    ✓ extra: un usuario desactivado con sesión abierta recibe 401 en la siguiente petición (229 ms)
+  CP-06 sin secretos en respuestas ni bitácora
+    ✓ las respuestas y la bitácora no muestran contraseñas, hashes, tokens ni secretos (134 ms)
+  F-08 a F-10 gestión de usuarios
+    ✓ CP-26: un Contador-Administrador gestiona usuarios y valida periodos con el mismo ingreso (195 ms)
+    ✓ el correo duplicado se rechaza y los roles cambian con registro anterior y nuevo (162 ms)
+    ✓ no se desactiva a quien tiene cartera vigente ni a uno mismo (139 ms)
+
+PASS test/a09-permisos-y-aislamiento.test.ts
+  matriz de permisos
+    ✓ pruebas negativas: cada rol sin el permiso recibe 403 y queda ACCION_DENEGADA (461 ms)
+    ✓ CP-02: un practicante que pide validar el periodo recibe 403 y queda ACCION_DENEGADA (170 ms)
+    ✓ el Administrador solo lee los datos tributarios: no cambia estados de periodo (137 ms)
+    ✓ CP-31: un practicante que intenta registrar credenciales SIRE recibe 403 y queda ACCION_DENEGADA (169 ms)
+  separación de datos entre clientes
+    ✓ CP-05: un practicante que pide un cliente no asignado recibe 403; con su contexto la base devuelve 0 filas (287 ms)
+    ✓ CP-05: un identificador de cliente inventado o mal formado también responde 403 (102 ms)
+    ✓ CP-27: con apoyo temporal vigente hay acceso; al retirarlo, 403 de nuevo (277 ms)
+    ✓ el practicante solo consulta en la bitácora sus propias acciones (122 ms)
+    ✓ el código de verificación del contador se exige de nuevo al registrar credenciales (104 ms)
+
+PASS test/a13-normalizacion.test.ts
+  compras normalizadas
+    ✓ desglosa la base e IGV por destino, enlaza la nota de crédito con su factura y la deja en negativo (243 ms)
+    ✓ F10-01, F10-02 y F10-03: courier, DUA y factura en dólares en soles con el tipo de cambio de SIRE (245 ms)
+    ✓ marca el RUC de proveedor con dígito verificador inválido para que la regla lo alerte (142 ms)
+  ventas normalizadas
+    ✓ resta los descuentos, separa exportación, exonerado e inafecto y detecta el IGV de 10 % (183 ms)
+    ✓ el desglose también queda protegido: no se puede modificar (177 ms)
+
+Test Suites: 6 passed, 6 total
+Tests:       75 passed, 75 total
+Snapshots:   0 total
+Time:        19.835 s
+Ran all test suites.

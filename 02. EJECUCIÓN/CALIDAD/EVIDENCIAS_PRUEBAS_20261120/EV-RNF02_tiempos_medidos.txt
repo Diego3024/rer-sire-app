@@ -1,0 +1,17 @@
+RER Control · versión 0.4.0 · commit 8028ba7 · ambiente local (http://localhost:5180, API en el puerto 3100, PostgreSQL 16 en Docker)
+Medición realizada el 20/11/2026 en el navegador, con el usuario practicante Martín Salazar Cueva, empresa INVERSIONES DEL SUR DEMO E.I.R.L., Setiembre 2026.
+Datos: archivo de prueba de 1 000 compras (450 del archivo de alto volumen anonimizado y 550 copias con número nuevo y CAR recalculado), validado con el lector del sistema: 1 000 comprobantes, 0 errores.
+Método: performance.now() en el navegador, desde el clic hasta que la pantalla muestra el resultado (en las páginas, hasta que la primera fila es la esperada: 51, 101, …, 951).
+
+RNF-02.1 y RNF-02.2 · Procesar un lote de 1 000 comprobantes (meta: 60 s o menos)
+  Lectura y resumen previo («Ver resumen»):  0.21 s
+  Aplicación al mes («Aplicar»):              1.71 s
+  Total:                                      1.92 s   → CUMPLE (1 000 filas leídas, 963 nuevos, 37 se mantienen, 0 errores)
+
+RNF-02.3 · Lista de compras con 1 000 comprobantes, 50 por página (meta: 2 s o menos por página)
+  Abrir la lista (página 1):                   0.31 s
+  Páginas 2 a 20 (19 cambios de página), en milisegundos:
+    33, 25, 25, 30, 31, 29, 35, 25, 24, 26, 29, 28, 30, 32, 24, 23, 24, 29, 31
+  Máximo: 0.035 s                              → CUMPLE
+
+Prueba automática complementaria (EV-AUT-02_api.txt): F16-02, 1 050 comprobantes (450 compras y 600 ventas) en 1.7 s.
