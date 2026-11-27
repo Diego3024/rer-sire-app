@@ -6,6 +6,7 @@ import { Contexto, DbService } from '../comun/db.service';
 import type { OrigenPeticion, UsuarioActual } from '../comun/peticion';
 import { SesionesService } from '../identidad/sesiones.service';
 import { ColaService } from '../ingesta/cola.service';
+import { calcularDelMes } from '../liquidacion/calculo';
 
 /** Mes en curso en hora de Lima, como AAAAMM. */
 export function mesActualLima(fecha = new Date()): string {
@@ -71,6 +72,41 @@ export class PeriodosService {
       throw new BadRequestException({ mensaje: 'Escribe el motivo.', errores: [{ campo: 'motivo', mensaje: 'Obligatorio' }] });
     }
     return this.db.transaccion(ctx, async (db) => {
+      // R19 / MJ-01: avisar antes de enviar a revisión un mes con compras sin decidir.
+      if (pedido.hacia === 'EN_REVISION_HUMANA' && actual.estado !== 'VALIDADO' && actual.estado !== 'DECLARADO') {
+        const { rows } = await db.query<{ n: number; criticas: number }>(
+          `SELECT count(*)::int AS n,
+                  count(*) FILTER (WHERE EXISTS (SELECT 1 FROM alerta a JOIN regla r ON r.id = a.regla_id
+                                                  WHERE a.comprobante_id = c.id AND r.severidad = 'CRITICA'))::int AS criticas
+             FROM comprobante c WHERE c.periodo_id = $1 AND c.registro = 'COMPRA' AND c.estado_revision = 'POR_REVISAR'`, [actual.id],
+        );
+        const { n: pendientes, criticas } = rows[0];
+        if (pendientes > 0 && !pedido.confirmarPendientes) {
+          throw new ConflictException({
+            codigo: 'COMPRAS_POR_REVISAR', pendientes, criticas,
+            mensaje: `Quedan ${pendientes} ${pendientes === 1 ? 'compra' : 'compras'} «Por revisar»${criticas ? `, ${criticas} con alertas críticas` : ''}. Contabilízalas o exclúyelas antes de enviar, o escribe el motivo para enviar así.`,
+          });
+        }
+        if (pendientes > 0 && !pedido.motivo?.trim()) {
+          throw new BadRequestException({ mensaje: 'Escribe el motivo para enviar con compras por revisar.', errores: [{ campo: 'motivo', mensaje: 'Obligatorio' }] });
+        }
+        if (pendientes > 0) {
+          await this.bitacora.registrar({
+            categoria: 'ESTADO', evento: 'ENVIO_CON_PENDIENTES', usuarioId: actor.id, clienteId, periodoId: actual.id,
+            detalle: { compras_por_revisar: pendientes, con_alertas_criticas: criticas, motivo: pedido.motivo?.trim() }, ip: origen.ip,
+          }, db);
+        }
+      }
+      // RC-01: no se valida un mes con diferencias mayores a S/ 1 frente a SUNAT.
+      if (pedido.hacia === 'VALIDADO') {
+        const calculo = await calcularDelMes(db, clienteId, actual.id, anioMes);
+        if (calculo.criticas > 0) {
+          throw new ConflictException({
+            codigo: 'DISCREPANCIAS_SUNAT', discrepancias: calculo.criticas,
+            mensaje: `La liquidación tiene ${calculo.criticas} ${calculo.criticas === 1 ? 'casilla' : 'casillas'} con más de S/ 1 de diferencia frente a SUNAT. Revísalas antes de validar.`,
+          });
+        }
+      }
       await db.query('SELECT cambiar_estado_periodo($1, $2, $3, $4)', [actual.id, pedido.hacia, pedido.motivo ?? null, pedido.numeroOrden ?? null]);
       return { mensaje: `${nombrePeriodo(anioMes)}: ${t.accion.toLowerCase()} listo.` };
     });

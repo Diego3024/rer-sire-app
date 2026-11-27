@@ -4,7 +4,7 @@ import { DbService } from './db.service';
 
 export type Categoria =
   | 'ACCESO' | 'INGESTA' | 'REGLA' | 'EDICION' | 'REVISION'
-  | 'ELIMINACION' | 'ASIGNACION' | 'ESTADO' | 'SEGURIDAD' | 'EMPRESA';
+  | 'ELIMINACION' | 'ASIGNACION' | 'ESTADO' | 'SEGURIDAD' | 'EMPRESA' | 'LIQUIDACION' | 'EXPORTACION';
 
 export interface Evento {
   categoria: Categoria;

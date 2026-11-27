@@ -5,6 +5,7 @@ export class ErrorApi extends Error {
     readonly estado: number,
     mensaje: string,
     readonly errores: Array<{ campo: string | null; mensaje: string }> = [],
+    readonly datos: Record<string, unknown> = {},
   ) {
     super(mensaje);
   }
@@ -42,7 +43,7 @@ async function pedir(metodo: string, ruta: string, cuerpo?: unknown): Promise<Re
 async function leer<T>(r: Response): Promise<T> {
   if (r.status === 204) return undefined as T;
   const datos = await r.json().catch(() => ({}));
-  if (!r.ok) throw new ErrorApi(r.status, datos.mensaje ?? 'No se pudo completar la acción.', datos.errores);
+  if (!r.ok) throw new ErrorApi(r.status, datos.mensaje ?? 'No se pudo completar la acción.', datos.errores, datos);
   return datos as T;
 }
 
@@ -72,4 +73,22 @@ export async function api<T = unknown>(metodo: 'GET' | 'POST' | 'PUT' | 'PATCH' 
     }
   }
   return leer<T>(r);
+}
+
+/** Descarga un archivo de la API (por ejemplo, una lista en Excel) con la sesión actual. */
+export async function descargar(ruta: string, nombre: string): Promise<void> {
+  let r = await pedir('GET', ruta);
+  if (r.status === 401 && tokenAcceso) {
+    await refrescar();
+    r = await pedir('GET', ruta);
+  }
+  if (!r.ok) await leer(r);
+  const url = URL.createObjectURL(await r.blob());
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

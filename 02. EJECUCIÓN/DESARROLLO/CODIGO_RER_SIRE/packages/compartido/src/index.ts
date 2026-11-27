@@ -6,3 +6,4 @@ export * from './esquemas';
 export * from './sire';
 export * from './vista-sire';
 export * from './revision';
+export * from './liquidacion';

@@ -75,4 +75,7 @@ export const EVENTOS: Record<string, string> = {
   REGLA_RECHAZADA: 'Rechazó una versión de regla',
   PROVEEDOR_OBSERVADO_AGREGADO: 'Agregó un proveedor observado',
   PROVEEDOR_OBSERVADO_RETIRADO: 'Retiró un proveedor observado',
+  LIQUIDACION_GUARDADA: 'Guardó los datos de la liquidación',
+  LISTA_EXPORTADA: 'Exportó una lista a Excel',
+  ENVIO_CON_PENDIENTES: 'Envió a revisión con compras por revisar',
 };

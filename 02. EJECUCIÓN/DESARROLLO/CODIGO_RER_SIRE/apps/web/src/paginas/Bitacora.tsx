@@ -28,6 +28,8 @@ const CATEGORIAS: Record<string, string> = {
   REVISION: 'Revisión',
   ELIMINACION: 'Eliminaciones',
   REGLA: 'Reglas',
+  LIQUIDACION: 'Liquidación',
+  EXPORTACION: 'Exportaciones',
 };
 
 const ESTADO_COMPROBANTE: Record<string, string> = { POR_REVISAR: 'Por revisar', CONTABILIZADA: 'Contabilizada', EXCLUIDA: 'Excluida' };

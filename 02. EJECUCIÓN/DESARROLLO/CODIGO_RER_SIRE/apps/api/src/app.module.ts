@@ -24,6 +24,8 @@ import { SesionesController } from './identidad/sesiones.controller';
 import { SesionesService } from './identidad/sesiones.service';
 import { UsuariosController } from './identidad/usuarios.controller';
 import { UsuariosService } from './identidad/usuarios.service';
+import { LiquidacionController } from './liquidacion/liquidacion.controller';
+import { LiquidacionService } from './liquidacion/liquidacion.service';
 import { ReglasService } from './revision/reglas.service';
 import { ReglasController, RevisionController } from './revision/revision.controller';
 import { RevisionService } from './revision/revision.service';
@@ -35,13 +37,13 @@ const config = leerConfig();
     JwtModule.register({ secret: config.jwtSecreto, signOptions: { algorithm: 'HS256' }, verifyOptions: { algorithms: ['HS256'] } }),
     ThrottlerModule.forRoot([{ name: 'ingreso', ttl: 60_000, limit: config.limiteIngresosPorMinuto }]),
   ],
-  controllers: [SaludController, SesionesController, ContrasenasController, MiCuentaController, UsuariosController, EmpresasController, BitacoraController, IngestaController, RevisionController, ReglasController],
+  controllers: [SaludController, SesionesController, ContrasenasController, MiCuentaController, UsuariosController, EmpresasController, BitacoraController, IngestaController, RevisionController, ReglasController, LiquidacionController],
   providers: [
     { provide: CONFIG, useValue: config satisfies Config },
     DbService, BitacoraService, CifradoService, CorreoService,
     SesionesService, ContrasenasService, UsuariosService,
     EmpresasService, AsignacionesService, PeriodosService, CredencialesService,
-    IngestaService, ColaService, RevisionService, ReglasService,
+    IngestaService, ColaService, RevisionService, ReglasService, LiquidacionService,
     { provide: APP_GUARD, useClass: AccesoGuard },
     { provide: APP_FILTER, useClass: FiltroErrores },
   ],

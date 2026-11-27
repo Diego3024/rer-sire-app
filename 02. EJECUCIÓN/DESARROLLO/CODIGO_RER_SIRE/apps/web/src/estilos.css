@@ -369,3 +369,4 @@ details summary { cursor: pointer; color: var(--primario); margin-top: 14px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+.casilla-confirmar { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }

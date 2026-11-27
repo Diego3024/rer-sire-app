@@ -17,7 +17,10 @@ Row Level Security. Modelo de datos según el A07.
 | A12 Integración API SIRE | Construida y probada con un SUNAT simulado; falta la prueba con las credenciales reales | `apps/worker/src/sire-cliente.ts`, `apps/worker/src/descarga.ts` |
 | A13 Normalización y mapeo de datos RER | Construida y probada | `packages/compartido/src/sire.ts`, `db/migraciones/007`, ficha del comprobante en la web |
 | A14 Reglas versionadas y gestión de excepciones | Construida y probada | `apps/api/src/revision`, `db/migraciones/008`, páginas de comprobantes y reglas en la web |
-| A15 en adelante | Pendiente | — |
+| A15 Módulo de compras RER | Construida y probada | Exportación a Excel de compras contabilizadas, excluidas o todas (`apps/api/src/liquidacion`, `apps/api/src/comun/xlsx.ts`) |
+| A16 Módulo de ventas RER | Construida y probada | Exportación de ventas y notas de crédito con el comprobante que modifican en la lista |
+| A17 Cálculo de declaración mensual | Construida y probada | Liquidación del FV 621 y contraste con SUNAT (`packages/compartido/src/liquidacion.ts`, `db/migraciones/011`, página de liquidación) |
+| A18 en adelante | Pendiente | — |
 
 ## Requisitos
 
@@ -70,6 +73,7 @@ Las pruebas de la API usan la base `rer_sire_test`, que se vacía y se migra en 
 | `apps/api/test/a11-importacion-sire.test.ts` | F05-04 a F05-09, F06-01 a F06-03, F10-01, F16-02 (1 050 comprobantes) y el lado de la API de la descarga |
 | `apps/api/test/a13-normalizacion.test.ts` | F10-01 a F10-03; desglose por destino; notas de crédito enlazadas y en negativo; descuentos; IGV 10 %; RUC no válido |
 | `apps/api/test/a14-reglas-y-revision.test.ts` | F07-01 a F07-05, F08-01 a F08-07, F09-01 y F09-02; versiones de reglas con aprobación; proveedores observados |
+| `apps/api/test/a15-a17-listas-y-liquidacion.test.ts` | RF-25 y RNF-03 caso 3 (exportación), notas de crédito enlazadas en ventas, RF-13 casos 1 a 4, RC-01 y R19 (aviso al enviar con compras por revisar) |
 | `apps/worker/src/descarga.test.ts` | F05-01 y F05-03 contra un SUNAT simulado; credenciales rechazadas; solo servidores de SUNAT; cortocircuito |
 | `packages/compartido/src/compartido.test.ts` | RUC, matriz de permisos, reglas de contraseña, periodos y lector de archivos SIRE |
 
@@ -133,6 +137,14 @@ apps/web/        React + Vite: ingreso, empresas, ficha de empresa, comprobantes
 - Revisión (A14): Por revisar, Contabilizada y Excluida (motivo obligatorio), una a una o en bloque, con «Deshacer».
   Eliminar borra el comprobante tras escribir ELIMINAR y deja una línea en la bitácora; vuelve como «Por revisar» si se
   trae otra vez de SIRE. Se decide mientras el mes está en preparación; en revisión, solo el contador.
+- Listas en Excel (A15 y A16): se exporta lo que muestra el filtro (contabilizadas, excluidas o todas) con los importes en soles,
+  el motivo de exclusión, el comprobante que modifica cada nota y una hoja de resumen. Queda en la bitácora.
+- Liquidación del FV 621 (A17): se calcula siempre desde las compras y ventas contabilizadas, en soles enteros por casilla
+  (101 y 108 = base × 18 %, 140 = 131 − 178, 184 = 140 − 145, 312 = 1.5 % de 301). Las notas de crédito de un mes anterior van a
+  102 y 103. El saldo a favor anterior, las percepciones, retenciones, pagos e intereses los ingresa la persona. Las compras
+  para ventas gravadas y no gravadas usan la prorrata de 12 meses de ventas; sin esa historia no dan crédito. Lo que muestra SUNAT
+  se escribe por casilla: más de S/ 1 de diferencia es crítica y el contador no puede validar el mes (RC-01).
+- Enviar a revisión con compras «Por revisar» pide confirmación y queda en la bitácora (riesgo R19): el motivo es obligatorio.
 - Experiencia de uso: migas de pan, avisos que confirman cada acción, ayuda contextual, estados vacíos con el paso
   siguiente, atajos de teclado (`/` busca, `Esc` cierra, `?` muestra los atajos), modo oscuro, menú plegable en celular
   y foco visible para usar el sistema con teclado.

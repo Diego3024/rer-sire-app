@@ -293,6 +293,10 @@ export class IngestaService {
                 c.tipo_doc_contraparte AS "tipoDoc", c.ruc_contraparte AS "nroDoc", c.razon_social_contraparte AS "razonSocial",
                 c.estado_revision AS estado, c.motivo_exclusion AS "motivoExclusion", c.tasa_igv::float AS "tasaIgv",
                 c.ruc_contraparte_valido AS "rucValido", l.origen, c.datos_origen AS "datosOrigen",
+                CASE WHEN c.doc_modificado IS NULL THEN NULL ELSE json_build_object(
+                  'documento', coalesce((SELECT r.serie || '-' || r.numero FROM comprobante r WHERE r.id = c.comprobante_referencia_id),
+                                        (c.doc_modificado ->> 'serie') || '-' || (c.doc_modificado ->> 'numero')),
+                  'enSistema', c.comprobante_referencia_id IS NOT NULL) END AS modifica,
                 coalesce((SELECT json_agg(json_build_object('codigo', r.codigo, 'nombre', r.nombre, 'version', r.version,
                                                             'severidad', r.severidad, 'mensaje', a.mensaje)
                                   ORDER BY CASE r.severidad WHEN 'CRITICA' THEN 0 WHEN 'ALTA' THEN 1 WHEN 'MEDIA' THEN 2 ELSE 3 END)

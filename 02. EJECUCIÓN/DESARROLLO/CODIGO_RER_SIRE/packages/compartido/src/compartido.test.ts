@@ -135,3 +135,73 @@ test('céntimos sin errores de redondeo', () => {
   assert.equal(aCentimos('12,5', true), 1250);
   assert.equal(aCentimos('12.5', true), 1250);
 });
+
+import { calcularLiquidacion, compararConSunat, MANUALES_VACIOS, redondearEntero, type EntradaLiquidacion } from './liquidacion';
+
+const entradaVacia = (): EntradaLiquidacion => ({
+  ventas: { baseGravada: 0, ncAnterioresBase: 0, ncAnterioresIgv: 0, noGravadas: 0, exportacion: 0 },
+  compras: { dgBase: 0, especialBase: 0, especialIgv: 0, dgngBase: 0, dngBase: 0, noGravadas: 0, importacionDgBase: 0, importacionDgIgv: 0, importacionDgngBase: 0, importacionDgngIgv: 0, importacionDngBase: 0 },
+  prorrata: null,
+  manuales: { ...MANUALES_VACIOS },
+});
+
+test('liquidación: casilla 100 de S/ 10,000 da 101 de S/ 1,800 (CP-RF13-01)', () => {
+  const e = entradaVacia();
+  e.ventas.baseGravada = 10000;
+  assert.equal(calcularLiquidacion(e).casillas['101'], 1800);
+});
+
+test('liquidación: 140 = 2,000 con saldo anterior 1,588 da 184 = 412 (CP-RF13-02)', () => {
+  const e = entradaVacia();
+  e.ventas.baseGravada = 20000;
+  e.compras.dgBase = 8888.89;
+  e.manuales.saldoFavorAnterior = 1588;
+  const r = calcularLiquidacion(e);
+  assert.equal(r.casillas['140'], 2000);
+  assert.equal(r.casillas['184'], 412);
+  assert.equal(r.saldoFavorSiguiente, 0);
+});
+
+test('liquidación: Renta RER de 301 = S/ 10,000 es S/ 150 (CP-RF13-03)', () => {
+  const e = entradaVacia();
+  e.ventas.baseGravada = 10000;
+  const r = calcularLiquidacion(e);
+  assert.equal(r.casillas['301'], 10000);
+  assert.equal(r.casillas['312'], 150);
+  assert.equal(r.casillas['304'], 150);
+});
+
+test('liquidación: saldo a favor, percepciones y redondeo por casilla', () => {
+  const e = entradaVacia();
+  e.ventas.baseGravada = 1000.4;
+  e.compras.dgBase = 5000.5;
+  e.manuales.saldoFavorAnterior = 100;
+  const r = calcularLiquidacion(e);
+  assert.equal(r.casillas['100'], 1000);
+  assert.equal(r.casillas['108'], 900);
+  assert.equal(r.casillas['140'], -720);
+  assert.equal(r.casillas['184'], 0);
+  assert.equal(r.saldoFavorSiguiente, 820);
+  const p = entradaVacia();
+  p.ventas.baseGravada = 10000;
+  p.manuales.percepcionesMes = 500;
+  p.manuales.retencionesMes = 2000;
+  assert.equal(calcularLiquidacion(p).casillas['188'], 0);
+  assert.equal(redondearEntero(2.5), 3);
+  assert.equal(redondearEntero(-2.5), -3);
+});
+
+test('liquidación: compras comunes sin 12 meses de ventas no dan crédito y avisan', () => {
+  const e = entradaVacia();
+  e.compras.dgngBase = 1000;
+  const sin = calcularLiquidacion(e);
+  assert.equal(sin.casillas['111'], 0);
+  assert.equal(sin.alertas.length, 1);
+  e.prorrata = 0.5;
+  assert.equal(calcularLiquidacion(e).casillas['111'], 90);
+});
+
+test('liquidación: diferencia con SUNAT mayor a S/ 1 es crítica; hasta S/ 1 no (CP-RF13-04)', () => {
+  const cmp = compararConSunat({ 101: 1800, 108: 900 }, { 101: 1798, 108: 899 });
+  assert.deepEqual(cmp.map((x) => [x.codigo, x.diferencia, x.critica]), [['101', 2, true], ['108', 1, false]]);
+});

@@ -458,26 +458,38 @@ function Credencial({ clienteId, onCerrar, onListo }: PropsDialogo & { clienteId
 function CambiarEstado({ clienteId, mes, t, onCerrar, onListo }: PropsDialogo & { clienteId: string; mes: DetallePeriodo; t: Transicion }) {
   const [motivo, setMotivo] = useState('');
   const [numeroOrden, setNumero] = useState('');
+  const [confirmar, setConfirmar] = useState(false);
   const { enviando, error, enviar } = useEnvio();
+  const codigo = error?.datos.codigo;
   return (
     <Modal titulo={`${t.accion} · ${nombrePeriodo(mes.anioMes)}`} onCerrar={onCerrar}>
       <form onSubmit={async (e) => {
         e.preventDefault();
-        const r = await enviar(() => api<{ mensaje: string }>('POST', `/empresas/${clienteId}/periodos/${mes.anioMes}/transiciones`, { hacia: t.hacia, motivo: motivo || undefined, numeroOrden: numeroOrden || undefined }));
+        const r = await enviar(() => api<{ mensaje: string }>('POST', `/empresas/${clienteId}/periodos/${mes.anioMes}/transiciones`, {
+          hacia: t.hacia, motivo: motivo || undefined, numeroOrden: numeroOrden || undefined, confirmarPendientes: confirmar || undefined,
+        }));
         if (r) onListo(r.mensaje);
       }}>
         <p>El mes pasa de <strong>{nombreEstado(t.desde)}</strong> a <strong>{nombreEstado(t.hacia)}</strong>.</p>
         {t.hacia === 'DECLARADO' && <p className="texto-suave">Márcalo solo después de presentar el Formulario Virtual 621 en SUNAT. El sistema no declara por ti.</p>}
-        {error && <Aviso tipo="error">{error.message}</Aviso>}
+        {codigo === 'COMPRAS_POR_REVISAR' ? (
+          <Aviso tipo="atencion">
+            {error?.message} <Link to={`/empresas/${clienteId}/comprobantes/compras?estado=POR_REVISAR`}>Revisar las compras</Link>
+            <label className="casilla-confirmar"><input type="checkbox" checked={confirmar} onChange={(e) => setConfirmar(e.target.checked)} /> Enviar de todas formas con {String(error?.datos.pendientes)} {error?.datos.pendientes === 1 ? 'compra' : 'compras'} por revisar</label>
+          </Aviso>
+        ) : codigo === 'DISCREPANCIAS_SUNAT' ? (
+          <Aviso tipo="error">{error?.message} <Link to={`/empresas/${clienteId}/liquidacion`}>Ver la liquidación</Link></Aviso>
+        ) : error && <Aviso tipo="error">{error.message}</Aviso>}
         {t.hacia === 'DECLARADO' && (
           <Campo etiqueta="Número de orden (opcional)"><input className="mono" value={numeroOrden} onChange={(e) => setNumero(e.target.value)} maxLength={20} /></Campo>
         )}
-        <Campo etiqueta={t.exigeMotivo ? 'Motivo' : 'Comentario (opcional)'}>
-          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={500} rows={3} required={t.exigeMotivo} />
+        <Campo etiqueta={t.exigeMotivo || confirmar ? 'Motivo' : 'Comentario (opcional)'} error={error?.errorDe('motivo')}
+          ayuda={confirmar ? 'Explica por qué se envía con compras por revisar. Queda en la bitácora.' : undefined}>
+          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={500} rows={3} required={t.exigeMotivo || confirmar} />
         </Campo>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || (t.exigeMotivo && !motivo.trim())}>{t.accion}</button>
+          <button className="boton" disabled={enviando || ((t.exigeMotivo || confirmar) && !motivo.trim())}>{confirmar ? 'Enviar con compras por revisar' : t.accion}</button>
         </div>
       </form>
     </Modal>

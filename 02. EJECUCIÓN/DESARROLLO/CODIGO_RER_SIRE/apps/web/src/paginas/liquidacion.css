@@ -1,0 +1,15 @@
+.liquidacion { display: grid; gap: 16px; }
+.liquidacion .encabezado { margin-bottom: 0; }
+.liquidacion-resumen { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.liquidacion-resumen .tarjeta { display: grid; gap: 4px; padding: 14px 16px; }
+.liquidacion-resumen strong { font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+.liquidacion-resumen small { color: var(--suave); }
+.liquidacion-critica { border-color: var(--peligro); }
+.liquidacion-critica strong { color: var(--peligro); }
+.liquidacion-manuales { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.liquidacion-tabla .liquidacion-grupo td { background: var(--superficie-2); font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--suave); }
+.liquidacion-tabla .liquidacion-fila-critica td { background: var(--rojo-f); }
+.liquidacion-sunat { width: 110px; text-align: right; padding: 4px 6px; }
+@media (max-width: 640px) {
+  .liquidacion-sunat { width: 84px; }
+}

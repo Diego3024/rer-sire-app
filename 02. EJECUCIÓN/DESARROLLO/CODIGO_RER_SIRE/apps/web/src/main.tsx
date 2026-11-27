@@ -9,6 +9,7 @@ import { ListaComprobantes } from './paginas/Comprobantes';
 import { Empresa } from './paginas/Empresa';
 import { Empresas } from './paginas/Empresas';
 import { Ingreso } from './paginas/Ingreso';
+import { Liquidacion } from './paginas/Liquidacion';
 import { MiCuenta } from './paginas/MiCuenta';
 import { Recuperar, Restablecer } from './paginas/Recuperacion';
 import { Reglas } from './paginas/Reglas';
@@ -34,6 +35,7 @@ function Rutas() {
         <Route path="/empresas" element={<Empresas />} />
         <Route path="/empresas/:id" element={<Empresa />} />
         <Route path="/empresas/:id/comprobantes/:registro" element={<ListaComprobantes />} />
+        <Route path="/empresas/:id/liquidacion" element={<Liquidacion />} />
         {puede('empresas.ver') && <Route path="/reglas" element={<Reglas />} />}
         {puede('usuarios.ver') && <Route path="/usuarios" element={<Usuarios />} />}
         {puede('bitacora.ver') && <Route path="/bitacora" element={<Bitacora />} />}

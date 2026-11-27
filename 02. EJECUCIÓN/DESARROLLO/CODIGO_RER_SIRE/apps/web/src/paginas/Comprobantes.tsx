@@ -4,7 +4,7 @@ import {
 } from '@rer/compartido';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
-import { api, ErrorApi } from '../api';
+import { api, descargar, ErrorApi } from '../api';
 import { useAvisos } from '../componentes/avisos';
 import { Icono } from '../componentes/iconos';
 import { Aviso, Ayuda, Campo, Cargando, Insignia, Migas, Modal, useEnvio, Vacio } from '../componentes/ui';
@@ -94,6 +94,7 @@ interface Fila {
   tasaIgv: number;
   estado: EstadoRevision;
   motivoExclusion: string | null;
+  modifica: { documento: string; enSistema: boolean } | null;
   origen: 'ARCHIVO' | 'API';
   alertas: Alerta[];
   sire: Record<string, string>;
@@ -242,6 +243,11 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
               </div>
             );
           })}
+        </div>
+      )}
+      {resumen && resumen.COMPRA.estados.length + resumen.VENTA.estados.length > 0 && (
+        <div className="botones">
+          <Link className="boton boton-secundario" to={`/empresas/${clienteId}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Ver liquidación del FV 621</Link>
         </div>
       )}
       {importar && <ImportarArchivo base={base} registro={importar} onCerrar={() => setImportar(null)} onPrevia={(l) => { setImportar(null); setPrevia(l); }} />}
@@ -406,6 +412,7 @@ export function ListaComprobantes() {
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [trabajando, setTrabajando] = useState(false);
+  const [exportando, setExportando] = useState(false);
   const busqueda = useRef<HTMLInputElement>(null);
   const POR_PAGINA = 6;
   const base = `/empresas/${id}/periodos/${periodo}`;
@@ -544,6 +551,21 @@ export function ListaComprobantes() {
         </div>
         <div className="botones">
           <Link className="boton boton-secundario" to={`/empresas/${id}/comprobantes/${registro === 'COMPRA' ? 'ventas' : 'compras'}`}>Ir a {registro === 'COMPRA' ? 'ventas' : 'compras'}</Link>
+          {puede('comprobantes.exportar') && totalMes > 0 && (
+            <button type="button" className="boton boton-secundario" disabled={exportando} onClick={async () => {
+              setExportando(true);
+              const lista = estado ? ({ POR_REVISAR: 'por_revisar', CONTABILIZADA: 'contabilizadas', EXCLUIDA: 'excluidas' } as Record<string, string>)[estado] : 'todas';
+              try {
+                await descargar(`${base}/exportacion?registro=${registro}${estado ? `&estado=${estado}` : ''}`, `${registro === 'COMPRA' ? 'Compras' : 'Ventas'}_${lista}_${periodo}.xlsx`);
+                avisar({ tipo: 'exito', texto: 'Se descargó el Excel.' });
+              } catch (e) {
+                avisar({ tipo: 'error', texto: (e as Error).message });
+              } finally {
+                setExportando(false);
+              }
+            }}><Icono nombre="descargar" tamano={16} /> {exportando ? 'Preparando…' : `Exportar a Excel${estado ? ` (${nombreEstado(estado).toLowerCase()})` : ''}`}</button>
+          )}
+          <Link className="boton boton-secundario" to={`/empresas/${id}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Liquidación</Link>
           {editable && (
             <button type="button" className="boton boton-secundario" disabled={trabajando} onClick={async () => {
               try {
@@ -626,6 +648,7 @@ export function ListaComprobantes() {
                     <td>{editable && <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => alternar(f.id)} aria-label={`Marcar ${f.serie}-${f.numero}`} />}</td>
                     <td><button type="button" className="revision-documento" onClick={() => setDetalle(f.id)} aria-label={`Ver comprobante ${f.serie}-${f.numero}`}>
                       <strong>{f.serie}-{f.numero}</strong><small>{f.tipoNombre ?? f.tipo}</small>
+                      {f.modifica && <small className={f.modifica.enSistema ? 'revision-secundario' : 'texto-alerta'}>Modifica a {f.modifica.documento}{!f.modifica.enSistema && ' (no está cargado)'}</small>}
                     </button></td>
                     <td><strong>{f.razonSocial || 'Sin identificar'}</strong>{!sinDocumento(f.nroDoc) && <small className="revision-secundario">RUC {f.nroDoc}</small>}</td>
                     <td className="nowrap">{f.sire['Moneda'] || 'PEN'} {f.sire['Total CP'] || '0.00'}</td>

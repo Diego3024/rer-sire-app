@@ -65,6 +65,21 @@ export const esquemaTransicion = z.object({
   hacia: z.enum(ESTADOS_PERIODO),
   motivo: z.string().trim().max(500).optional(),
   numeroOrden: z.string().trim().max(20).optional(),
+  confirmarPendientes: z.boolean().optional(),
+});
+
+const importeManual = z.coerce.number().min(0, 'No puede ser negativo').max(99999999, 'Importe demasiado alto');
+export const esquemaLiquidacion = z.object({
+  manuales: z.object({
+    saldoFavorAnterior: importeManual,
+    percepcionesMes: importeManual,
+    percepcionesAnteriores: importeManual,
+    retencionesMes: importeManual,
+    retencionesAnteriores: importeManual,
+    pagosPrevios: importeManual,
+    intereses: importeManual,
+  }),
+  sunat: z.record(z.string().regex(/^\d{3}$/), z.coerce.number().min(-99999999).max(99999999)),
 });
 
 export type Ingreso = z.infer<typeof esquemaIngreso>;
@@ -73,3 +88,4 @@ export type CrearEmpresa = z.infer<typeof esquemaCrearEmpresa>;
 export type Asignar = z.infer<typeof esquemaAsignar>;
 export type CredencialSire = z.infer<typeof esquemaCredencialSire>;
 export type TransicionPedida = z.infer<typeof esquemaTransicion>;
+export type GuardarLiquidacion = z.infer<typeof esquemaLiquidacion>;
