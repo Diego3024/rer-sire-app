@@ -10,6 +10,7 @@ import { Icono } from '../componentes/iconos';
 import { Aviso, Ayuda, Campo, Cargando, Insignia, Migas, Modal, useEnvio, Vacio } from '../componentes/ui';
 import { fecha, fechaHora } from '../formato';
 import { useSesion } from '../sesion';
+import './comprobantes-vista.css';
 
 const soles = (n: number | null | undefined) => (n ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nombreEstado = (e: string) => NOMBRE_ESTADO_REVISION[e as EstadoRevision] ?? e;
@@ -401,11 +402,12 @@ export function ListaComprobantes() {
   const [empresa, setEmpresa] = useState<{ razonSocial: string; estado: string } | null>(null);
   const [estadoMes, setEstadoMes] = useState<string | undefined>(undefined);
   const [detalle, setDetalle] = useState<string | null>(null);
+  const [vistaCompleta, setVistaCompleta] = useState(false);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const busqueda = useRef<HTMLInputElement>(null);
-  const POR_PAGINA = 50;
+  const POR_PAGINA = 6;
   const base = `/empresas/${id}/periodos/${periodo}`;
   const editable = puede('comprobantes.decidir') && empresa?.estado === 'ACTIVO' && mesEditable(estadoMes, puede('periodo.validar'));
 
@@ -443,7 +445,8 @@ export function ListaComprobantes() {
     const t = window.setTimeout(() => void cargar(), 200);
     return () => window.clearTimeout(t);
   }, [cargar]);
-  useEffect(() => setSeleccion(new Set()), [registro, periodo]);
+  useEffect(() => { setSeleccion(new Set()); setDetalle(null); setPagina(1); }, [registro, periodo]);
+  useEffect(() => { setDetalle(null); }, [pagina, estado, alerta, buscar]);
 
   // Atajos: «/» busca y «Esc» quita la selección.
   useEffect(() => {
@@ -452,7 +455,9 @@ export function ListaComprobantes() {
       if (e.key === '/' && !escribiendo) {
         e.preventDefault();
         busqueda.current?.focus();
-      } else if (e.key === 'Escape' && !dialogo && !detalle && seleccion.size > 0) {
+      } else if (e.key === 'Escape' && !dialogo && detalle) {
+        setDetalle(null);
+      } else if (e.key === 'Escape' && !dialogo && seleccion.size > 0) {
         setSeleccion(new Set());
       }
     };
@@ -517,7 +522,7 @@ export function ListaComprobantes() {
   const filasPorId = useMemo(() => new Map(filas.map((f) => [f.id, f])), [filas]);
 
   return (
-    <>
+    <div className="revision-pagina">
       <Migas pasos={[
         { texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' },
         { texto: empresa?.razonSocial ?? '…', a: `/empresas/${id}` },
@@ -577,6 +582,9 @@ export function ListaComprobantes() {
           {(['CRITICA', 'ALTA', 'MEDIA', 'INFO'] as const).map((s) => <option key={s} value={s}>Alertas de severidad {NOMBRE_SEVERIDAD[s].toLowerCase()}</option>)}
           {datos?.alertas.map((a) => <option key={a.codigo} value={a.codigo}>{a.nombre} ({a.cantidad})</option>)}
         </select>
+        <button type="button" className="boton boton-secundario" aria-pressed={vistaCompleta} onClick={() => setVistaCompleta(!vistaCompleta)}>
+          {vistaCompleta ? 'Vista resumida' : 'Ver tabla tributaria'}
+        </button>
       </div>
 
       {datos && datos.alertas.length > 0 && (
@@ -603,7 +611,31 @@ export function ListaComprobantes() {
           {editable && seleccion.size === 0 && registro === 'VENTA' && conteo('POR_REVISAR') > 0 && (
             <Aviso tipo="info">Hay {conteo('POR_REVISAR')} ventas por revisar. Marca la casilla de la cabecera y pulsa «Contabilizar» para hacerlo en un paso.</Aviso>
           )}
-          <div className="tabla-contenedor">
+          <div className="revision-distribucion">
+          <div className="revision-listado">
+          {!vistaCompleta ? (
+            <div className="tabla-contenedor revision-tabla">
+              <table className="tabla">
+                <caption className="oculto">{NOMBRE_REGISTRO[registro]} de {nombrePeriodo(periodo)}</caption>
+                <thead><tr>
+                  <th>{editable && <input type="checkbox" checked={todaLaPagina} onChange={alternarPagina} aria-label="Marcar todos los de esta página" />}</th>
+                  <th>Documento</th><th>{tercero}</th><th>Total</th><th>Alertas</th><th>Estado</th>
+                </tr></thead>
+                <tbody>{filas.map((f) => (
+                  <tr key={f.id} className={detalle === f.id ? 'revision-fila-activa' : ''}>
+                    <td>{editable && <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => alternar(f.id)} aria-label={`Marcar ${f.serie}-${f.numero}`} />}</td>
+                    <td><button type="button" className="revision-documento" onClick={() => setDetalle(f.id)} aria-label={`Ver comprobante ${f.serie}-${f.numero}`}>
+                      <strong>{f.serie}-{f.numero}</strong><small>{f.tipoNombre ?? f.tipo}</small>
+                    </button></td>
+                    <td><strong>{f.razonSocial || 'Sin identificar'}</strong>{!sinDocumento(f.nroDoc) && <small className="revision-secundario">RUC {f.nroDoc}</small>}</td>
+                    <td className="nowrap">{f.sire['Moneda'] || 'PEN'} {f.sire['Total CP'] || '0.00'}</td>
+                    <td><ChipsAlertas alertas={f.alertas} compacto /></td>
+                    <td><Insignia estado={f.estado} texto={nombreEstado(f.estado)} />{f.motivoExclusion && <div className="motivo">{f.motivoExclusion}</div>}</td>
+                  </tr>
+                ))}</tbody>
+              </table>
+            </div>
+          ) : <div className="tabla-contenedor">
             <table className="tabla tabla-sire">
               <caption className="oculto">{NOMBRE_REGISTRO[registro]} de {nombrePeriodo(periodo)}</caption>
               <thead>
@@ -658,11 +690,19 @@ export function ListaComprobantes() {
                 </tr>
               </tfoot>
             </table>
-          </div>
+          </div>}
           <div className="paginacion">
             <button type="button" className="boton boton-secundario" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
-            <span>Página {pagina} de {paginas} · {datos.totalFilas} comprobantes</span>
+            <span>{(pagina - 1) * POR_PAGINA + 1}–{Math.min(pagina * POR_PAGINA, datos.totalFilas)} de {datos.totalFilas} · Página {pagina} de {paginas}</span>
             <button type="button" className="boton boton-secundario" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
+          </div>
+          </div>
+          {detalle && (
+            <FichaComprobante key={detalle} ruta={`${base}/comprobantes/${detalle}`} editable={!!editable} registro={registro} onCerrar={() => setDetalle(null)}
+              onDecidir={async (nuevo) => { if (await decidir([detalle], nuevo)) setDetalle(null); }}
+              onExcluir={() => setDialogo({ tipo: 'excluir', ids: [detalle] })}
+              onEliminar={() => setDialogo({ tipo: 'eliminar', ids: [detalle] })} />
+          )}
           </div>
         </>
       )}
@@ -682,12 +722,6 @@ export function ListaComprobantes() {
         </div>
       )}
 
-      {detalle && (
-        <FichaComprobante ruta={`${base}/comprobantes/${detalle}`} editable={!!editable} registro={registro} onCerrar={() => setDetalle(null)}
-          onDecidir={async (nuevo) => { if (await decidir([detalle], nuevo)) setDetalle(null); }}
-          onExcluir={() => setDialogo({ tipo: 'excluir', ids: [detalle] })}
-          onEliminar={() => setDialogo({ tipo: 'eliminar', ids: [detalle] })} />
-      )}
       {dialogo?.tipo === 'excluir' && (
         <Excluir registro={registro} cantidad={dialogo.ids.length} onCerrar={() => setDialogo(null)}
           onConfirmar={async (motivo) => {
@@ -708,7 +742,7 @@ export function ListaComprobantes() {
             await cargar();
           }} />
       )}
-    </>
+    </div>
   );
 }
 
@@ -821,14 +855,25 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
   onDecidir: (estado: EstadoRevision) => void; onExcluir: () => void; onEliminar: () => void;
 }) {
   const [f, setF] = useState<Ficha | null>(null);
+  const [seccion, setSeccion] = useState<'resumen' | 'tributos' | 'origen'>('resumen');
   useEffect(() => {
     api<Ficha>('GET', rutaFicha).then(setF).catch(() => onCerrar());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rutaFicha]);
   return (
-    <Modal titulo={f ? `${f.tipoNombre ?? f.tipo} ${f.serie}-${f.numero}` : 'Comprobante'} onCerrar={onCerrar} ancho={780}>
+    <aside className="revision-ficha" aria-label="Detalle del comprobante">
+      <div className="revision-ficha-cabecera">
+        <div><h2>{f ? `${f.serie}-${f.numero}` : 'Comprobante'}</h2>{f && <p>{f.tipoNombre ?? f.tipo}</p>}</div>
+        <button type="button" className="boton-icono" onClick={onCerrar} aria-label="Cerrar detalle"><Icono nombre="x" /></button>
+      </div>
       {!f ? <Cargando /> : (
         <>
+          <nav className="revision-ficha-pestanas" aria-label="Detalles del comprobante">
+            {([['resumen', 'Resumen'], ['tributos', 'Tributos'], ['origen', 'Origen']] as const).map(([id, texto]) => (
+              <button type="button" key={id} aria-current={seccion === id ? 'page' : undefined} onClick={() => setSeccion(id)}>{texto}</button>
+            ))}
+          </nav>
+          <div hidden={seccion !== 'resumen'}>
           {f.alertas.length > 0 && (
             <ul className="alertas-ficha">
               {f.alertas.map((a) => (
@@ -843,6 +888,7 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
               ))}
             </ul>
           )}
+          </div>
           <div className="decision-ficha">
             <div>
               <Insignia estado={f.estado} texto={nombreEstado(f.estado)} />
@@ -858,6 +904,7 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
               </div>
             )}
           </div>
+          <div hidden={seccion !== 'resumen'}>
           <dl className="datos">
             <dt>Fecha de emisión</dt><dd>{fecha(f.fechaEmision)}{f.fechaVencimiento && ` · vence ${fecha(f.fechaVencimiento)}`}</dd>
             <dt>{f.registro === 'COMPRA' ? 'Proveedor' : 'Cliente'}</dt>
@@ -867,6 +914,9 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
             {f.tasaIgv === 10 && <><dt>Tasa de IGV</dt><dd>10 % (restaurantes y hoteles MYPE)</dd></>}
             {f.docModificado && <><dt>Modifica a</dt><dd>{f.docModificado.serie}-{f.docModificado.numero}{f.referencia ? ` (cargado: S/ ${soles(f.referencia.total)})` : ' (no está cargado)'}</dd></>}
           </dl>
+          <p className="revision-total"><strong>Total</strong> <strong>S/ {soles(f.importes.total)}</strong></p>
+          </div>
+          <div hidden={seccion !== 'tributos'}>
           <h3>Importes en soles</h3>
           <table className="tabla tabla-compacta">
             <tbody>
@@ -875,17 +925,20 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
               ))}
             </tbody>
           </table>
-          <details>
-            <summary>Datos de SIRE (fila {f.filaOrigen} del {f.lote.origen === 'API' ? 'archivo descargado' : `archivo ${f.lote.archivo}`}, cargado el {fechaHora(f.lote.fechaHora)} por {f.lote.usuario})</summary>
+          </div>
+          <div hidden={seccion !== 'origen'}>
+            <p>Datos de SIRE (fila {f.filaOrigen} del {f.lote.origen === 'API' ? 'archivo descargado' : `archivo ${f.lote.archivo}`}, cargado el {fechaHora(f.lote.fechaHora)} por {f.lote.usuario})</p>
+            <div className="revision-origen">
             <table className="tabla tabla-compacta">
               <tbody>
                 {Object.entries(f.datosOrigen).filter(([, v]) => v !== '').map(([k, v]) => <tr key={k}><td>{k}</td><td className="mono">{v}</td></tr>)}
               </tbody>
             </table>
+            </div>
             <p className="texto-suave">CAR {f.car} · formato {f.lote.layout}</p>
-          </details>
+          </div>
         </>
       )}
-    </Modal>
+    </aside>
   );
 }

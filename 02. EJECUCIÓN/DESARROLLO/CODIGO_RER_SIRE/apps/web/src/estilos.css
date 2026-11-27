@@ -106,8 +106,6 @@ kbd { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; border
 .marca strong { display: block; color: inherit; }
 .marca small { display: block; opacity: 0.75; font-size: 0.8rem; }
 .marca-logo { background: #2f80b8; color: #fff; font-weight: 700; border-radius: 8px; padding: 8px 7px; font-size: 0.8rem; letter-spacing: 0.04em; }
-.marca-grande { margin-bottom: 20px; }
-.marca-grande strong { font-size: 1.15rem; }
 
 .contenido { display: flex; flex-direction: column; min-width: 0; }
 .barra { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 24px; background: var(--superficie); border-bottom: 1px solid var(--borde); position: sticky; top: 0; z-index: 6; }
@@ -317,9 +315,6 @@ details summary { cursor: pointer; color: var(--primario); margin-top: 14px; }
 .decision-ficha .botones { margin-top: 0; }
 
 /* Ingreso */
-.ingreso { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; background: linear-gradient(160deg, #14324a 0%, #1f5f8b 100%); }
-.ingreso-tarjeta { background: var(--superficie); color: var(--texto); border-radius: 12px; padding: 28px; width: 100%; max-width: 420px; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.25); }
-.ingreso-tarjeta h1 { margin-bottom: 14px; }
 .reglas { margin: -6px 0 14px; padding-left: 20px; color: var(--suave); font-size: 0.88rem; }
 .reglas li.cumple { color: var(--exito); }
 .reglas li.cumple::marker { content: "✓ "; }

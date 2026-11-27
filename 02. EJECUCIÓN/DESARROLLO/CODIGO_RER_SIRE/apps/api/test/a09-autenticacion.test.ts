@@ -256,6 +256,31 @@ describe('F-08 a F-10 gestión de usuarios', () => {
     expect(quitado.detalle).toMatchObject({ usuario: otro.id, rol: 'PRACTICANTE', anterior: ['PRACTICANTE'], nuevo: ['CONTADOR'] });
   });
 
+  it('rechaza nombres repetidos al crear y editar sin distinguir mayúsculas ni espacios', async () => {
+    const admin = await crearUsuario(['ADMINISTRADOR']);
+    const sesion = await ingresar(app, admin);
+    const nuevo = await sesion.con('post', '/api/usuarios').send({
+      nombre: 'Nombre Único De Prueba', correo: `nombre${Date.now()}@prueba.test`, roles: ['PRACTICANTE'],
+    });
+    expect(nuevo.status).toBe(201);
+    const duplicado = await sesion.con('post', '/api/usuarios').send({
+      nombre: '  NOMBRE   ÚNICO de prueba  ', correo: `otro${Date.now()}@prueba.test`, roles: ['PRACTICANTE'],
+    });
+    expect(duplicado.status).toBe(409);
+    expect(duplicado.body.mensaje).toMatch(/nombre/);
+    const otro = await crearUsuario(['PRACTICANTE']);
+    const edicion = await sesion.con('patch', `/api/usuarios/${otro.id}`).send({ nombre: 'nombre único de prueba' });
+    expect(edicion.status).toBe(409);
+    expect(edicion.body.mensaje).toMatch(/nombre/);
+    const mismo = await sesion.con('patch', `/api/usuarios/${nuevo.body.id}`).send({ nombre: 'NOMBRE ÚNICO DE PRUEBA' });
+    expect(mismo.status).toBe(200);
+    const concurrentes = await Promise.all(['a', 'b'].map((sufijo) =>
+      sesion.con('post', '/api/usuarios').send({
+        nombre: 'Nombre concurrente', correo: `simultaneo-${sufijo}@prueba.test`, roles: ['PRACTICANTE'],
+      })));
+    expect(concurrentes.map((r) => r.status).sort()).toEqual([201, 409]);
+  });
+
   it('no se desactiva a quien tiene cartera vigente ni a uno mismo', async () => {
     const admin = await crearUsuario(['ADMINISTRADOR']);
     const s = await ingresar(app, admin);

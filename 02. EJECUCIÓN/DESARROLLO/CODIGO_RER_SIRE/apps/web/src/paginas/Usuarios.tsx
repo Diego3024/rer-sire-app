@@ -1,9 +1,10 @@
-import { NOMBRE_ROL, ROLES, type Rol } from '@rer/compartido';
+import { esquemaCrearUsuario, NOMBRE_ROL, ROLES, type Rol } from '@rer/compartido';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
 import { fechaHora } from '../formato';
 import { useSesion } from '../sesion';
+import { Icono } from '../componentes/iconos';
 
 interface Usuario {
   id: string;
@@ -101,11 +102,16 @@ function ElegirRoles({ roles, onCambio }: { roles: Rol[]; onCambio: (r: Rol[]) =
 }
 
 function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
+  const [dni, setDni] = useState('');
   const [nombre, setNombre] = useState('');
   const [correo, setCorreo] = useState('');
+  const [correoVisitado, setCorreoVisitado] = useState(false);
+  const [dniConsultado, setDniConsultado] = useState<string | null>(null);
   const [roles, setRoles] = useState<Rol[]>(['PRACTICANTE']);
   const [temporal, setTemporal] = useState<string | null>(null);
   const { enviando, error, enviar } = useEnvio();
+  const consulta = useEnvio();
+  const correoValido = esquemaCrearUsuario.shape.correo.safeParse(correo).success;
 
   if (temporal) {
     return (
@@ -126,16 +132,43 @@ function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
     <Modal titulo="Crear usuario" onCerrar={onCerrar}>
       <form onSubmit={async (e) => {
         e.preventDefault();
+        if (!correoValido || dniConsultado !== dni || consulta.enviando || enviando) return;
         const r = await enviar(() => api<{ contrasenaTemporal: string }>('POST', '/usuarios', { nombre, correo, roles }));
         if (r) setTemporal(r.contrasenaTemporal);
       }}>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
-        <Campo etiqueta="Nombre completo" error={error?.errorDe('nombre')}><input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={120} required autoFocus /></Campo>
-        <Campo etiqueta="Correo" error={error?.errorDe('correo')}><input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required /></Campo>
+        <Campo etiqueta="DNI" ayuda="Ingresa los 8 dígitos del documento.">
+          <input inputMode="numeric" autoComplete="off" maxLength={8} value={dni} disabled={consulta.enviando || enviando}
+            onChange={(e) => {
+              setDni(e.target.value.replace(/\D/g, ''));
+              setNombre('');
+              setDniConsultado(null);
+              consulta.limpiar();
+            }} required autoFocus />
+        </Campo>
+        <button type="button" className="boton boton-secundario consulta-ruc" disabled={dni.length !== 8 || consulta.enviando || enviando}
+          onClick={async () => {
+            setNombre('');
+            setDniConsultado(null);
+            const datos = await consulta.enviar(() => api<{ dni: string; nombre: string }>('GET', `/usuarios/consulta-dni/${dni}`));
+            if (datos && datos.dni === dni) {
+              setNombre(datos.nombre);
+              setDniConsultado(datos.dni);
+            }
+          }}>
+          <Icono nombre="buscar" /> {consulta.enviando ? 'Consultando…' : 'Consultar DNI'}
+        </button>
+        {consulta.error && <Aviso tipo="error">{consulta.error.message}</Aviso>}
+        {dniConsultado && <Aviso tipo="info">Nombre obtenido de APIs Perú. Revisa los datos antes de crear el usuario.</Aviso>}
+        <Campo etiqueta="Nombre completo" error={error?.errorDe('nombre')}><input value={nombre} readOnly maxLength={120} required /></Campo>
+        <Campo etiqueta="Correo electrónico" error={error?.errorDe('correo') ?? (correoVisitado && !correoValido ? 'Ingresa un correo válido, por ejemplo nombre@empresa.com.' : undefined)}>
+          <input type="email" autoComplete="email" value={correo} onChange={(e) => setCorreo(e.target.value)}
+            onBlur={() => setCorreoVisitado(true)} maxLength={160} required />
+        </Campo>
         <ElegirRoles roles={roles} onCambio={setRoles} />
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || roles.length === 0}>Crear</button>
+          <button className="boton" disabled={enviando || consulta.enviando || dniConsultado !== dni || !nombre || !correoValido || roles.length === 0}>Crear</button>
         </div>
       </form>
     </Modal>

@@ -6,6 +6,18 @@ import { Contexto, DbService } from '../comun/db.service';
 import type { OrigenPeticion, UsuarioActual } from '../comun/peticion';
 import { contrasenaTemporal, hashContrasena } from './seguridad';
 
+function traducirDuplicado(error: unknown): never {
+  if (error && typeof error === 'object' && 'code' in error && 'constraint' in error && error.code === '23505') {
+    if (error.constraint === 'usuario_nombre_unico_idx') {
+      throw new ConflictException({ mensaje: 'Ya existe un usuario con ese nombre.' });
+    }
+    if (error.constraint === 'usuario_correo_key') {
+      throw new ConflictException({ mensaje: 'Ya existe un usuario con ese correo.' });
+    }
+  }
+  throw error;
+}
+
 export interface FilaListaUsuario {
   id: string;
   nombre: string;
@@ -52,7 +64,7 @@ export class UsuariosService {
       );
       await this.aplicarRoles(db, id, [], datos.roles, actor, origen);
       return { id, contrasenaTemporal: temporal };
-    });
+    }).catch(traducirDuplicado);
   }
 
   // F-10: desactivar o reactivar. Antes de desactivar hay que reasignar la cartera.
@@ -90,7 +102,7 @@ export class UsuariosService {
         );
       }
       return { mensaje: 'Cambios guardados.' };
-    });
+    }).catch(traducirDuplicado);
   }
 
   // F-09: asignar o quitar roles.

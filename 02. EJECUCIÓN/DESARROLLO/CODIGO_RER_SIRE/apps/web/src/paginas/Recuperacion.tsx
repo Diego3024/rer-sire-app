@@ -2,14 +2,16 @@ import { revisarContrasena } from '@rer/compartido';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { api } from '../api';
+import { CampoClave, EnviarAcceso, MarcoAcceso } from '../componentes/Acceso';
 import { Aviso, Campo, useEnvio } from '../componentes/ui';
 import { ReglasContrasena } from './Ingreso';
 
 function Tarjeta({ children }: { children: React.ReactNode }) {
   return (
-    <div className="ingreso">
-      <div className="ingreso-tarjeta">{children}<Link className="enlace" to="/">Volver a ingresar</Link></div>
-    </div>
+    <MarcoAcceso>
+      {children}
+      <Link className="enlace" to="/">Volver a ingresar</Link>
+    </MarcoAcceso>
   );
 }
 
@@ -29,9 +31,9 @@ export function Recuperar() {
           <p className="texto-suave">Escribe tu correo y te enviaremos un enlace para crear una nueva contraseña.</p>
           {error && <Aviso tipo="error">{error.message}</Aviso>}
           <Campo etiqueta="Correo">
-            <input type="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required autoFocus />
+            <input type="email" autoComplete="email" value={correo} onChange={(e) => setCorreo(e.target.value)} required autoFocus />
           </Campo>
-          <button className="boton boton-ancho" disabled={enviando}>Enviar enlace</button>
+          <EnviarAcceso enviando={enviando} texto="Enviar enlace" pendiente="Enviando…" />
         </form>
       )}
     </Tarjeta>
@@ -54,11 +56,10 @@ export function Restablecer() {
           if (r) setListo(r.mensaje);
         }}>
           {error && <Aviso tipo="error">{error.message}</Aviso>}
-          <Campo etiqueta="Nueva contraseña">
-            <input type="password" autoComplete="new-password" value={nueva} onChange={(e) => setNueva(e.target.value)} required autoFocus />
-          </Campo>
+          <CampoClave etiqueta="Nueva contraseña" autoComplete="new-password" value={nueva} onChange={(e) => setNueva(e.target.value)} required autoFocus />
           <ReglasContrasena valor={nueva} />
-          <button className="boton boton-ancho" disabled={enviando || revisarContrasena(nueva) !== null}>Guardar contraseña</button>
+          <EnviarAcceso enviando={enviando} bloqueado={revisarContrasena(nueva) !== null}
+            texto="Guardar contraseña" pendiente="Guardando…" />
         </form>
       )}
     </Tarjeta>

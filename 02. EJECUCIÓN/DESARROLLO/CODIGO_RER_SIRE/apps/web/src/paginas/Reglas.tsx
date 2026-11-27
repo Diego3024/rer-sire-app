@@ -6,6 +6,7 @@ import { Icono } from '../componentes/iconos';
 import { Aviso, Ayuda, Campo, Cargando, Insignia, Modal, useEnvio, Vacio } from '../componentes/ui';
 import { fechaHora } from '../formato';
 import { useSesion } from '../sesion';
+import './reglas.css';
 
 interface Version {
   id: string;
@@ -68,6 +69,9 @@ export function Reglas() {
   const [editar, setEditar] = useState<Version | null>(null);
   const [rechazar, setRechazar] = useState<Version | null>(null);
   const [agregar, setAgregar] = useState(false);
+  const [buscar, setBuscar] = useState('');
+  const [registro, setRegistro] = useState('TODAS');
+  const [severidad, setSeveridad] = useState('TODAS');
 
   const cargar = useCallback(async () => {
     try {
@@ -95,20 +99,35 @@ export function Reglas() {
     }
   };
   const propuestas = grupos?.filter((g) => g.propuesta) ?? [];
+  const filtradas = grupos?.filter(({ vigente: v }) => {
+    const termino = buscar.trim().toLocaleLowerCase('es-PE');
+    return (!termino || `${v.nombre} ${v.descripcion} ${v.codigo}`.toLocaleLowerCase('es-PE').includes(termino))
+      && (registro === 'TODAS' || v.registro === registro || v.registro === 'AMBOS')
+      && (severidad === 'TODAS' || v.severidad === severidad);
+  }).sort((a, b) => ORDEN[a.vigente.severidad] - ORDEN[b.vigente.severidad] || a.vigente.nombre.localeCompare(b.vigente.nombre));
 
   return (
-    <>
-      <div className="encabezado">
+    <div className="reglas-pagina">
+      <div className="encabezado reglas-encabezado">
         <div>
           <h1>Reglas</h1>
-          <p className="texto-suave">
-            Las reglas revisan cada comprobante y dejan alertas; nunca cambian su estado.
-            <Ayuda titulo="Versiones">
-              <span>Cada cambio crea una versión nueva con su motivo. El contador la aprueba y desde ese momento es la vigente; la anterior queda en el historial con su fecha de fin.</span>
-              <span>Las alertas se recalculan en la próxima carga o con «Aplicar reglas» en la lista de cada mes, y muestran la versión que las generó.</span>
-            </Ayuda>
-          </p>
+          <p className="texto-suave">Revisa los criterios que generan alertas en los comprobantes.</p>
         </div>
+        <Ayuda titulo="Versiones">
+          <span>Cada cambio crea una versión nueva con su motivo. El contador la aprueba y desde ese momento es la vigente; la anterior queda en el historial con su fecha de fin.</span>
+          <span>Las alertas se recalculan en la próxima carga o con «Aplicar reglas» en la lista de cada mes, y muestran la versión que las generó.</span>
+        </Ayuda>
+      </div>
+      <p className="reglas-nota"><Icono nombre="info" /> Las reglas generan alertas sin modificar el estado del comprobante.</p>
+      <div className="reglas-filtros">
+        <div className="buscador reglas-buscador"><Icono nombre="buscar" /><input type="search" aria-label="Buscar regla" placeholder="Buscar regla" value={buscar} onChange={(e) => setBuscar(e.target.value)} /></div>
+        <select aria-label="Filtrar por aplicación" value={registro} onChange={(e) => setRegistro(e.target.value)}>
+          <option value="TODAS">Aplicación: Todas</option><option value="COMPRA">Compras</option><option value="VENTA">Ventas</option>
+        </select>
+        <select aria-label="Filtrar por severidad" value={severidad} onChange={(e) => setSeveridad(e.target.value)}>
+          <option value="TODAS">Severidad: Todas</option>
+          {SEVERIDADES.map((s) => <option key={s} value={s}>{NOMBRE_SEVERIDAD[s]}</option>)}
+        </select>
       </div>
       {error && <Aviso tipo="error">{error}</Aviso>}
       {propuestas.length > 0 && (
@@ -117,14 +136,18 @@ export function Reglas() {
           {puede('reglas.aprobar') ? ': revísalos abajo.' : ' del contador.'}
         </Aviso>
       )}
-      {!grupos ? <Cargando /> : (
-        <div className="tabla-contenedor">
+      {!grupos ? <Cargando /> : filtradas?.length === 0 ? (
+        <div className="vacio" role="status">No hay reglas con esos filtros.
+          <button type="button" className="enlace" onClick={() => { setBuscar(''); setRegistro('TODAS'); setSeveridad('TODAS'); }}>Limpiar filtros</button>
+        </div>
+      ) : (
+        <div className="tabla-contenedor reglas-tabla">
           <table className="tabla">
             <thead>
               <tr><th>Regla</th><th>Aplica a</th><th>Severidad</th><th>Parámetros</th><th>Versión vigente</th><th /></tr>
             </thead>
             <tbody>
-              {[...grupos].sort((a, b) => ORDEN[a.vigente.severidad] - ORDEN[b.vigente.severidad] || a.vigente.nombre.localeCompare(b.vigente.nombre)).map((g) => (
+              {filtradas?.map((g) => (
                 <ReglaFila key={g.codigo} g={g} puedeConfigurar={puede('reglas.configurar')} puedeAprobar={puede('reglas.aprobar')}
                   onEditar={() => setEditar(g.vigente)} onAprobar={() => aprobar(g.propuesta!)} onRechazar={() => setRechazar(g.propuesta!)} />
               ))}
@@ -132,11 +155,12 @@ export function Reglas() {
           </table>
         </div>
       )}
+      {grupos && <p className="reglas-pie">Selecciona una versión para consultar su vigencia. Mostrando {filtradas?.length} de {grupos.length} reglas.</p>}
 
-      <section className="tarjeta seccion">
+      <section className="tarjeta seccion reglas-proveedores" aria-labelledby="titulo-proveedores">
         <div className="encabezado">
           <div>
-            <h2>Proveedores observados</h2>
+            <h2 id="titulo-proveedores">Proveedores observados</h2>
             <p className="texto-suave">RUC con condición No Habido, No Hallado o de baja. La regla «Proveedor observado por SUNAT» alerta sus compras como críticas.</p>
           </div>
           {puede('reglas.configurar') && <button type="button" className="boton" onClick={() => setAgregar(true)}>Agregar RUC</button>}
@@ -144,7 +168,7 @@ export function Reglas() {
         {!observados ? <Cargando /> : observados.length === 0 ? (
           <Vacio icono="empresas" titulo="No hay proveedores observados">Cuando la consulta RUC de SUNAT muestre un proveedor como No Habido, agrégalo aquí.</Vacio>
         ) : (
-          <table className="tabla tabla-compacta">
+          <div className="tabla-contenedor reglas-proveedores-tabla"><table className="tabla tabla-compacta">
             <thead><tr><th>RUC</th><th>Condición</th><th>Fuente</th><th>Registrado</th><th /></tr></thead>
             <tbody>
               {observados.map((o) => (
@@ -167,14 +191,14 @@ export function Reglas() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
         )}
       </section>
 
       {editar && <ProponerVersion v={editar} onCerrar={() => setEditar(null)} onListo={listo} />}
       {rechazar && <RechazarVersion v={rechazar} onCerrar={() => setRechazar(null)} onListo={listo} />}
       {agregar && <AgregarObservado onCerrar={() => setAgregar(false)} onListo={listo} />}
-    </>
+    </div>
   );
 }
 
@@ -207,7 +231,7 @@ function ReglaFila({ g, puedeConfigurar, puedeAprobar, onEditar, onAprobar, onRe
         <td>{REGISTRO[v.registro]}</td>
         <td><Insignia estado={v.severidad} texto={NOMBRE_SEVERIDAD[v.severidad]} /></td>
         <td className="texto-suave">{textoParametros(v.parametros)}</td>
-        <td className="nowrap">v{v.version}<div className="motivo">desde {fechaHora(v.vigenteDesde)}</div></td>
+        <td><details className="regla-version"><summary>v{v.version}</summary><div className="motivo">Vigente desde {fechaHora(v.vigenteDesde)}</div></details></td>
         <td className="acciones-fila">{puedeConfigurar && !p && <button type="button" className="enlace" onClick={onEditar}>Proponer cambio</button>}</td>
       </tr>
       {p && (

@@ -3,11 +3,12 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ErrorApi } from '../api';
 import { useAvisos } from '../componentes/avisos';
-import { Aviso, Campo, Cargando, Insignia, Migas, Modal, useEnvio } from '../componentes/ui';
+import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
 import { fecha, fechaHora, hoyLima, nombreEstado } from '../formato';
 import { useSesion } from '../sesion';
 import { ComprobantesDelMes } from './Comprobantes';
 import { Vencimiento, type Persona } from './Empresas';
+import './empresa.css';
 
 interface Ficha {
   id: string;
@@ -54,6 +55,7 @@ export function Empresa() {
   const [error, setError] = useState<string | null>(null);
   const avisar = useAvisos();
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
+  const [seccion, setSeccion] = useState<'periodos' | 'cartera' | 'sire'>('periodos');
   const abrirMes = useEnvio();
 
   const cargar = useCallback(async () => {
@@ -78,16 +80,16 @@ export function Empresa() {
     void cargar();
   };
 
-  const migas = <Migas pasos={[{ texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' }, { texto: ficha?.razonSocial ?? 'Empresa' }]} />;
+  const migas = <Link className="ficha-volver" to="/empresas">← Volver a {puede('cartera.asignar') ? 'Empresas' : 'Mis empresas'}</Link>;
   if (error) return <>{migas}<Aviso tipo="error">{error}</Aviso></>;
   if (!ficha) return <Cargando />;
   const activa = ficha.estado === 'ACTIVO';
   const acciones = mes ? TRANSICIONES.filter((t) => t.desde === mes.estado && puede(t.permiso)) : [];
 
   return (
-    <>
+    <div className="ficha-empresa">
       {migas}
-      <div className="encabezado">
+      <div className="encabezado ficha-cabecera">
         <div>
           <h1>{ficha.razonSocial}</h1>
           <p className="texto-suave"><span className="mono">RUC {ficha.ruc}</span> · RER · {ficha.domicilioFiscal ?? 'Sin domicilio registrado'}</p>
@@ -95,18 +97,25 @@ export function Empresa() {
         <div className="botones">
           <Insignia estado={ficha.estado} texto={activa ? 'Activa' : 'Dada de baja'} />
           {puede('empresas.gestionar') && activa && <button type="button" className="boton boton-secundario" onClick={() => setDialogo({ tipo: 'editar' })}>Editar</button>}
-          {puede('empresas.gestionar') && activa && <button type="button" className="boton boton-peligro" onClick={() => setDialogo({ tipo: 'baja' })}>Dar de baja</button>}
+          {puede('empresas.gestionar') && activa && <details className="ficha-acciones"><summary className="boton boton-secundario">Más acciones ▾</summary><button type="button" className="boton boton-peligro" onClick={() => setDialogo({ tipo: 'baja' })}>Dar de baja</button></details>}
           {puede('empresas.gestionar') && !activa && <button type="button" className="boton" onClick={() => setDialogo({ tipo: 'reactivar' })}>Reactivar</button>}
         </div>
       </div>
       {!activa && <Aviso tipo="atencion">Dada de baja el {fecha(ficha.fechaBaja)}: {ficha.motivoBaja}. Su historial se conserva.</Aviso>}
 
-      <div className="rejilla">
-        <section className="tarjeta">
-          <h2>{nombrePeriodo(periodo)}</h2>
+      <div className="ficha-panel">
+        <nav className="ficha-navegacion" aria-label="Secciones de la empresa">
+          {([['periodos', 'Periodos'], ['cartera', 'Cartera'], ['sire', 'Credenciales SIRE']] as const).map(([clave, titulo]) => (
+            <button type="button" key={clave} aria-current={seccion === clave ? 'page' : undefined} onClick={() => setSeccion(clave)}>{titulo}</button>
+          ))}
+        </nav>
+      <div className="rejilla ficha-contenido">
+        <section className="tarjeta ficha-periodo" hidden={seccion !== 'periodos'}>
+          <p className="ficha-etiqueta">Periodo seleccionado</p>
+          <h2>{nombrePeriodo(periodo)} {mes === null && <span className="ficha-sin-abrir">Aún no abierto</span>}</h2>
           {mes === undefined ? <Cargando /> : mes === null ? (
             <>
-              <p className="texto-suave">Este mes todavía no está abierto para la empresa.</p>
+              <p className="texto-suave">Abre el mes para empezar a trabajar en este periodo.</p>
               {abrirMes.error && <Aviso tipo="error">{abrirMes.error.message}</Aviso>}
               {activa && puede('periodo.crear') && (
                 <button type="button" className="boton" disabled={abrirMes.enviando}
@@ -145,12 +154,12 @@ export function Empresa() {
           )}
         </section>
 
-        {mes && (
+        {mes && seccion === 'periodos' && (
           <ComprobantesDelMes key={mes.id} clienteId={ficha.id} anioMes={mes.anioMes} conCredencial={!!ficha.credencial}
             editable={activa && ['PENDIENTE', 'PROCESADO_CON_OBSERVACIONES'].includes(mes.estado)} />
         )}
 
-        <section className="tarjeta">
+        <section className="tarjeta ficha-seccion" hidden={seccion !== 'cartera'}>
           <h2>Cartera</h2>
           <dl className="datos">
             <dt>Titular</dt>
@@ -189,7 +198,7 @@ export function Empresa() {
           </details>
         </section>
 
-        <section className="tarjeta">
+        <section className="tarjeta ficha-seccion" hidden={seccion !== 'sire'}>
           <h2>Credenciales SIRE</h2>
           {ficha.credencial ? (
             <p>Configuradas el {fechaHora(ficha.credencial.registradaEn)} por {ficha.credencial.registradaPor}.</p>
@@ -204,7 +213,7 @@ export function Empresa() {
           </PruebaConexion>
         </section>
 
-        <section className="tarjeta">
+        <section className="tarjeta ficha-meses" hidden={seccion !== 'periodos'}>
           <h2>Meses abiertos</h2>
           {ficha.periodos.length === 0 ? <p className="texto-suave">Ninguno todavía.</p> : (
             <table className="tabla tabla-compacta">
@@ -221,6 +230,7 @@ export function Empresa() {
             </table>
           )}
         </section>
+      </div>
       </div>
 
       {dialogo?.tipo === 'editar' && <EditarEmpresa ficha={ficha} onCerrar={() => setDialogo(null)} onListo={terminar} />}
@@ -244,7 +254,7 @@ export function Empresa() {
       )}
       {dialogo?.tipo === 'credencial' && <Credencial clienteId={ficha.id} onCerrar={() => setDialogo(null)} onListo={terminar} />}
       {dialogo?.tipo === 'transicion' && mes && <CambiarEstado clienteId={ficha.id} mes={mes} t={dialogo.t} onCerrar={() => setDialogo(null)} onListo={terminar} />}
-    </>
+    </div>
   );
 }
 

@@ -59,7 +59,7 @@ export async function crearUsuario(roles: Rol[], opciones: { totp?: boolean; tem
   const [u] = await sql<{ id: string }>(
     `INSERT INTO usuario (nombre, correo, hash_contrasena, debe_cambiar_contrasena, totp_secreto_cifrado, totp_activo)
      VALUES ($1, $2, $3, $4, $5, $6) RETURNING id`,
-    [`Usuario ${roles.join('-')}`, correo, await hashClave, opciones.temporal ?? false,
+    [`Usuario ${correo}`, correo, await hashClave, opciones.temporal ?? false,
      secreto ? cifrar(Buffer.from(secreto), clave) : null, !!secreto],
   );
   for (const rol of roles) await sql('INSERT INTO usuario_rol (usuario_id, rol) VALUES ($1, $2)', [u.id, rol]);
