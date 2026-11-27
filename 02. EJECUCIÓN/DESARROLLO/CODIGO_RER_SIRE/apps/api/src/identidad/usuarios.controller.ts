@@ -1,8 +1,8 @@
-import { BadGatewayException, BadRequestException, Body, Controller, Get, Param, Patch, Post, Put } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put } from '@nestjs/common';
 import { esquemaCrearUsuario, esquemaEditarUsuario, esquemaRoles, Rol } from '@rer/compartido';
 import { z } from 'zod';
 import type { Contexto } from '../comun/db.service';
-import { consultarApisPeru } from '../comun/apisperu';
+import { consultarDni } from '../comun/padron';
 import { Ctx, Origen, OrigenPeticion, RequierePermiso, Usuario, UsuarioActual } from '../comun/peticion';
 import { IdValido } from '../comun/uuid.pipe';
 import { Valida } from '../comun/zod.pipe';
@@ -20,22 +20,9 @@ export class UsuariosController {
 
   @Get('consulta-dni/:dni')
   @RequierePermiso('usuarios.gestionar')
-  async consultarDni(@Param('dni') dni: string) {
+  consultarDni(@Param('dni') dni: string) {
     if (!/^\d{8}$/.test(dni)) throw new BadRequestException({ mensaje: 'El DNI debe tener 8 dígitos.' });
-    const contenido = await consultarApisPeru('dni', dni);
-    const datos = z.object({
-      dni: z.string(),
-      nombres: z.string().trim().min(1),
-      apellidoPaterno: z.string().nullish(),
-      apellidoMaterno: z.string().nullish(),
-    }).safeParse(contenido);
-    if (!datos.success || datos.data.dni !== dni) {
-      throw new BadGatewayException({ mensaje: 'APIs Perú devolvió una respuesta no válida para el DNI.' });
-    }
-    const nombre = [datos.data.nombres, datos.data.apellidoPaterno, datos.data.apellidoMaterno]
-      .map((parte) => parte?.trim()).filter(Boolean).join(' ');
-    if (nombre.length > 120) throw new BadGatewayException({ mensaje: 'El nombre obtenido supera la longitud permitida.' });
-    return { dni, nombre };
+    return consultarDni(dni);
   }
 
   @Post()

@@ -1,4 +1,4 @@
-import { nombrePeriodo, rucValido } from '@rer/compartido';
+import { LIMITES, nombrePeriodo, revisarTexto, rucValido } from '@rer/compartido';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api';
@@ -295,6 +295,8 @@ function RegistrarEmpresa({ onCerrar }: { onCerrar: () => void }) {
   const consulta = useEnvio();
   const [datosConsultados, setDatosConsultados] = useState<{ estado: string | null; condicion: string | null } | null>(null);
   const rucMal = ruc.length === 11 && !rucValido(ruc) ? 'RUC no válido: revisa los 11 dígitos' : undefined;
+  const razonMal = razonSocial.trim() ? revisarTexto(razonSocial) ?? undefined : undefined;
+  const domicilioMal = domicilioFiscal.trim() ? revisarTexto(domicilioFiscal) ?? undefined : undefined;
 
   return (
     <Modal titulo="Registrar empresa RER" onCerrar={onCerrar}>
@@ -323,16 +325,16 @@ function RegistrarEmpresa({ onCerrar }: { onCerrar: () => void }) {
           }}><Icono nombre="buscar" /> {consulta.enviando ? 'Consultando…' : 'Consultar RUC'}</button>
         {consulta.error && <Aviso tipo="error">{consulta.error.message}</Aviso>}
         {datosConsultados && <Aviso tipo="info">Consulta realizada. Estado: {datosConsultados.estado || 'No disponible'} · Condición: {datosConsultados.condicion || 'No disponible'}. Revisa los datos antes de registrar.</Aviso>}
-        <Campo etiqueta="Razón social" error={error?.errorDe('razonSocial')}>
-          <input value={razonSocial} onChange={(e) => setRazon(e.target.value)} maxLength={200} disabled={consulta.enviando} required />
+        <Campo etiqueta="Razón social" error={razonMal ?? error?.errorDe('razonSocial')} ayuda={`${razonSocial.length} de ${LIMITES.razonSocial} caracteres`}>
+          <input value={razonSocial} onChange={(e) => setRazon(e.target.value)} maxLength={LIMITES.razonSocial} disabled={consulta.enviando} required />
         </Campo>
-        <Campo etiqueta="Domicilio fiscal (opcional)" error={domicilioFiscal.length > 250 ? 'La dirección supera 250 caracteres. Acórtala para continuar.' : undefined}>
-          <input value={domicilioFiscal} onChange={(e) => setDomicilio(e.target.value)} maxLength={250} disabled={consulta.enviando} />
+        <Campo etiqueta="Domicilio fiscal (opcional)" error={domicilioMal ?? error?.errorDe('domicilioFiscal')} ayuda={`${domicilioFiscal.length} de ${LIMITES.domicilioFiscal} caracteres`}>
+          <input value={domicilioFiscal} onChange={(e) => setDomicilio(e.target.value)} maxLength={LIMITES.domicilioFiscal} disabled={consulta.enviando} />
         </Campo>
         <p className="texto-suave">Régimen: RER (Renta 1.5 %). Después de registrarla, asígnale un practicante titular.</p>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || consulta.enviando || !rucValido(ruc) || !razonSocial.trim() || domicilioFiscal.length > 250}>Registrar</button>
+          <button className="boton" disabled={enviando || consulta.enviando || !rucValido(ruc) || !razonSocial.trim() || !!razonMal || !!domicilioMal}>Registrar</button>
         </div>
       </form>
     </Modal>

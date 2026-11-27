@@ -205,3 +205,22 @@ test('liquidación: diferencia con SUNAT mayor a S/ 1 es crítica; hasta S/ 1 no
   const cmp = compararConSunat({ 101: 1800, 108: 900 }, { 101: 1798, 108: 899 });
   assert.deepEqual(cmp.map((x) => [x.codigo, x.diferencia, x.critica]), [['101', 2, true], ['108', 1, false]]);
 });
+
+import { esquemaCrearEmpresa, revisarTexto } from './esquemas';
+
+test('textos: acepta nombres reales con signos comunes y rechaza los hechos de símbolos', () => {
+  for (const ok of ['M&M S.A.C.', 'COMERCIAL ANDINA DEMO S.A.C.', "D'ONOFRIO E.I.R.L.", 'Peña & Asociados (Lima) S.R.L.', 'Av. Arequipa N° 123 - Lince', 'José Ñique Pérez']) {
+    assert.equal(revisarTexto(ok), null, ok);
+  }
+  assert.match(revisarTexto('&$&%$&%$&%$&')!, /dos letras/);
+  assert.match(revisarTexto('Empresa &$&% S.A.C.')!, /3 símbolos seguidos/);
+  assert.match(revisarTexto('A.B.$.%.&.(.)')!, /demasiados símbolos|seguidos/);
+  assert.match(revisarTexto('Empresa <script>')!, /< >/);
+});
+
+test('textos: la razón social se limpia de espacios repetidos y tiene un máximo de 150 caracteres', () => {
+  const ok = esquemaCrearEmpresa.safeParse({ ruc: '20999000011', razonSocial: '  COMERCIAL   ANDINA  S.A.C. ' });
+  assert.equal(ok.success && ok.data.razonSocial, 'COMERCIAL ANDINA S.A.C.');
+  assert.equal(esquemaCrearEmpresa.safeParse({ ruc: '20999000011', razonSocial: 'A'.repeat(151) }).success, false);
+  assert.equal(esquemaCrearEmpresa.safeParse({ ruc: '20999000011', razonSocial: '&$&%$&%$&%$&%$&%$&' }).success, false);
+});

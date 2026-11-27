@@ -17,10 +17,10 @@ afterAll(async () => {
 function rutas(clienteId: string, usuarioId: string): Array<{ permiso: Permiso; metodo: 'get' | 'post' | 'put' | 'patch'; ruta: string; cuerpo?: object }> {
   return [
     { permiso: 'usuarios.ver', metodo: 'get', ruta: '/api/usuarios' },
-    { permiso: 'usuarios.gestionar', metodo: 'post', ruta: '/api/usuarios', cuerpo: { nombre: 'X', correo: 'x@prueba.test', roles: ['PRACTICANTE'] } },
+    { permiso: 'usuarios.gestionar', metodo: 'post', ruta: '/api/usuarios', cuerpo: { nombre: 'Usuario Repetido', correo: 'x@prueba.test', roles: ['PRACTICANTE'] } },
     { permiso: 'usuarios.gestionar', metodo: 'patch', ruta: `/api/usuarios/${usuarioId}`, cuerpo: { nombre: 'Otro nombre' } },
     { permiso: 'usuarios.gestionar', metodo: 'put', ruta: `/api/usuarios/${usuarioId}/roles`, cuerpo: { roles: ['PRACTICANTE'] } },
-    { permiso: 'empresas.gestionar', metodo: 'post', ruta: '/api/empresas', cuerpo: { ruc: '20999000038', razonSocial: 'X' } },
+    { permiso: 'empresas.gestionar', metodo: 'post', ruta: '/api/empresas', cuerpo: { ruc: '20999000038', razonSocial: 'EMPRESA DE PRUEBA S.A.C.' } },
     { permiso: 'empresas.gestionar', metodo: 'patch', ruta: `/api/empresas/${clienteId}`, cuerpo: { razonSocial: 'Y' } },
     { permiso: 'empresas.gestionar', metodo: 'post', ruta: `/api/empresas/${clienteId}/baja`, cuerpo: { fechaBaja: '2026-10-29', motivo: 'm' } },
     { permiso: 'empresas.gestionar', metodo: 'post', ruta: `/api/empresas/${clienteId}/reactivacion`, cuerpo: { motivo: 'm' } },

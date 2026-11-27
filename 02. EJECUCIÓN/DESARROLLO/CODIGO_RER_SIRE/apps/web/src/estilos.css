@@ -370,3 +370,6 @@ details summary { cursor: pointer; color: var(--primario); margin-top: 14px; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
 .casilla-confirmar { display: flex; gap: 8px; align-items: center; margin-top: 8px; font-weight: 600; }
+h1, h2, h3, .encabezado p, .texto-suave, dd { overflow-wrap: anywhere; }
+.encabezado > div, .ficha-cabecera > div { min-width: 0; }
+.migas li > a, .migas li > span { display: inline-block; max-width: 32ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }

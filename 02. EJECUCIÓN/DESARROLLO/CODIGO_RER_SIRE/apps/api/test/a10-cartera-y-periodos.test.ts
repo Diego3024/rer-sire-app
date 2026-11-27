@@ -32,11 +32,11 @@ describe('empresas (RF-02, RF-20)', () => {
   });
 
   it('rechaza un RUC con dígito verificador inválido y un RUC repetido', async () => {
-    const invalido = await admin.con('post', '/api/empresas').send({ ruc: '20999000034', razonSocial: 'X' });
+    const invalido = await admin.con('post', '/api/empresas').send({ ruc: '20999000034', razonSocial: 'EMPRESA DE PRUEBA S.A.C.' });
     expect(invalido.status).toBe(400);
     expect(invalido.body.errores[0].campo).toBe('ruc');
     const e = await crearEmpresa(adminId);
-    const repetido = await admin.con('post', '/api/empresas').send({ ruc: e.ruc, razonSocial: 'X' });
+    const repetido = await admin.con('post', '/api/empresas').send({ ruc: e.ruc, razonSocial: 'EMPRESA DE PRUEBA S.A.C.' });
     expect(repetido.status).toBe(409);
   });
 
@@ -116,13 +116,13 @@ describe('cartera: titular y apoyo temporal (RF-19)', () => {
     const p = await crearUsuario(['PRACTICANTE']);
     const p2 = await crearUsuario(['PRACTICANTE']);
     const e = await crearEmpresa(adminId, p.id);
-    const titularContador = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: contadorUsuario.id, tipo: 'TITULAR', motivo: 'x' });
+    const titularContador = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: contadorUsuario.id, tipo: 'TITULAR', motivo: 'Cambio de cartera' });
     expect(titularContador.status).toBe(409);
     const apoyo = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: contadorUsuario.id, tipo: 'APOYO', motivo: 'Cierre de mes' });
     expect(apoyo.status).toBe(201);
-    const segundo = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: p2.id, tipo: 'APOYO', motivo: 'x' });
+    const segundo = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: p2.id, tipo: 'APOYO', motivo: 'Cambio de cartera' });
     expect(segundo.status).toBe(409);
-    const titularComoApoyo = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: p.id, tipo: 'APOYO', motivo: 'x' });
+    const titularComoApoyo = await contador.con('post', `/api/empresas/${e.id}/asignaciones`).send({ usuarioId: p.id, tipo: 'APOYO', motivo: 'Cambio de cartera' });
     expect(titularComoApoyo.status).toBe(409);
   });
 

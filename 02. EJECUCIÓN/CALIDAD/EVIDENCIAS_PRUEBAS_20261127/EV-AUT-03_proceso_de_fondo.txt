@@ -1,0 +1,22 @@
+RER Control · versión 0.5.0 · commit c8040ea · ejecutado el 27/11/2026 12:22 (hora de Lima) · Node v22.23.4 · PostgreSQL 16 (Docker local)
+
+✔ F05-01: descarga en 4 pasos con ticket y devuelve el .zip (56.51663ms)
+✔ las ventas usan la ruta de la propuesta RVIE (6.622227ms)
+✔ espera cuando el ticket recién emitido aún no aparece en SUNAT (14.673769ms)
+✔ credenciales rechazadas por SUNAT dan un mensaje claro y sin secretos (1.637535ms)
+✔ F05-03: SIRE caído responde «SUNAT no responde. Importa el archivo .txt del registro elegido» (1510.496762ms)
+✔ Probar conexión: con token y periodos de RCE y RVIE la conexión queda lista, sin pedir propuestas (8.567396ms)
+✔ Probar conexión: si SUNAT rechaza el token muestra su mensaje sin las claves (1.752939ms)
+✔ Probar conexión: token correcto pero SIRE bloqueado indica qué revisar en Menú SOL (2.295819ms)
+✔ solo se permite hablar con servidores de SUNAT (0.372084ms)
+✔ el cortocircuito se abre tras 3 caídas en 10 minutos y se cierra a los 5 (0.219985ms)
+✔ el trabajo completo deja el archivo cifrado en el lote, registra el uso de la credencial y nunca la expone (1620.676611ms)
+✔ la cola que crea el worker la puede usar la API (falla vista en Render el 19/11) (116.799648ms)
+ℹ tests 12
+ℹ suites 0
+ℹ pass 12
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 3415.72029

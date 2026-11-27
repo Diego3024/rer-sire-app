@@ -73,6 +73,7 @@ Las pruebas de la API usan la base `rer_sire_test`, que se vacía y se migra en 
 | `apps/api/test/a11-importacion-sire.test.ts` | F05-04 a F05-09, F06-01 a F06-03, F10-01, F16-02 (1 050 comprobantes) y el lado de la API de la descarga |
 | `apps/api/test/a13-normalizacion.test.ts` | F10-01 a F10-03; desglose por destino; notas de crédito enlazadas y en negativo; descuentos; IGV 10 %; RUC no válido |
 | `apps/api/test/a14-reglas-y-revision.test.ts` | F07-01 a F07-05, F08-01 a F08-07, F09-01 y F09-02; versiones de reglas con aprobación; proveedores observados |
+| `apps/api/test/datos-y-padron.test.ts` | Límites de texto en empresas, usuarios y motivos; consulta de RUC y DNI simulada |
 | `apps/api/test/a15-a17-listas-y-liquidacion.test.ts` | RF-25 y RNF-03 caso 3 (exportación), notas de crédito enlazadas en ventas, RF-13 casos 1 a 4, RC-01 y R19 (aviso al enviar con compras por revisar) |
 | `apps/worker/src/descarga.test.ts` | F05-01 y F05-03 contra un SUNAT simulado; credenciales rechazadas; solo servidores de SUNAT; cortocircuito |
 | `packages/compartido/src/compartido.test.ts` | RUC, matriz de permisos, reglas de contraseña, periodos y lector de archivos SIRE |
@@ -145,6 +146,12 @@ apps/web/        React + Vite: ingreso, empresas, ficha de empresa, comprobantes
   para ventas gravadas y no gravadas usan la prorrata de 12 meses de ventas; sin esa historia no dan crédito. Lo que muestra SUNAT
   se escribe por casilla: más de S/ 1 de diferencia es crítica y el contador no puede validar el mes (RC-01).
 - Enviar a revisión con compras «Por revisar» pide confirmación y queda en la bitácora (riesgo R19): el motivo es obligatorio.
+- Textos que escribe la persona (razón social, domicilio, nombre de usuario y motivos): espacios repetidos se unen, razón
+  social hasta 150 caracteres, domicilio hasta 200 y nombre hasta 120. Se aceptan tildes, ñ y signos comunes (. , & - ' ( ) /),
+  pero no textos hechos de símbolos, más de 3 símbolos seguidos, más símbolos que letras y números, ni < >
+  (`revisarTexto` en `packages/compartido/src/esquemas.ts`). La pantalla avisa mientras se escribe.
+- Consulta de RUC y DNI (`apps/api/src/comun/padron.ts`): con `DECOLECTA_TOKEN` (decolecta, el mismo servicio de SISCONT, plan
+  gratuito) o con `APISPERU_TOKEN`. Trae la razón social y el domicilio del RUC, o el nombre del DNI. Sin token, los datos se escriben a mano.
 - Experiencia de uso: migas de pan, avisos que confirman cada acción, ayuda contextual, estados vacíos con el paso
   siguiente, atajos de teclado (`/` busca, `Esc` cierra, `?` muestra los atajos), modo oscuro, menú plegable en celular
   y foco visible para usar el sistema con teclado.

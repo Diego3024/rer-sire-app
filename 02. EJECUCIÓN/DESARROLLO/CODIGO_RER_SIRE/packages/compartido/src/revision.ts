@@ -1,4 +1,10 @@
 import { z } from 'zod';
+import { revisarTexto } from './esquemas';
+
+const legible = (v: string | undefined, ctx: z.RefinementCtx) => {
+  const error = v ? revisarTexto(v) : null;
+  if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+};
 
 // A14 · Revisión de comprobantes y reglas que alertan (RF-09 a RF-12, RF-23).
 
@@ -44,7 +50,7 @@ export const esquemaDecision = z
   .object({
     ids,
     estado: z.enum(ESTADOS_REVISION),
-    motivo: z.string().trim().max(300, 'El motivo admite hasta 300 caracteres').optional(),
+    motivo: z.string().trim().max(300, 'El motivo admite hasta 300 caracteres').superRefine(legible).optional(),
   })
   .refine((d) => d.estado !== 'EXCLUIDA' || (d.motivo ?? '').length >= 3, {
     message: 'Escribe el motivo de la exclusión',
@@ -60,11 +66,11 @@ export const esquemaVersionRegla = z.object({
   severidad: z.enum(SEVERIDADES),
   activa: z.boolean(),
   parametros: z.record(z.union([z.number().finite().nonnegative(), z.array(z.string().regex(/^\d{2}$/, 'Usa códigos de 2 dígitos')).max(20)])).default({}),
-  motivo: z.string().trim().min(5, 'Explica por qué cambia la regla').max(500),
+  motivo: z.string().trim().min(5, 'Explica por qué cambia la regla').max(500).superRefine(legible),
 });
 
 export const esquemaProveedorObservado = z.object({
   ruc: z.string().regex(/^\d{11}$/, 'El RUC tiene 11 dígitos'),
   condicion: z.enum(['NO HABIDO', 'NO HALLADO', 'BAJA DE OFICIO', 'BAJA DEFINITIVA', 'SUSPENSIÓN TEMPORAL']),
-  fuente: z.string().trim().min(3, 'Indica de dónde sale el dato').max(120),
+  fuente: z.string().trim().min(3, 'Indica de dónde sale el dato').max(120).superRefine(legible),
 });

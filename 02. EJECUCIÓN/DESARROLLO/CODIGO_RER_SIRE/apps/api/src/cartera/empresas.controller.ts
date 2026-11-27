@@ -1,11 +1,11 @@
-import { BadGatewayException, BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import {
   anioMes, esquemaAsignar, esquemaBaja, esquemaCrearEmpresa, esquemaCredencialSire, esquemaCrearPeriodo,
   esquemaEditarEmpresa, esquemaMotivo, esquemaTransicion, rucValido,
 } from '@rer/compartido';
 import { z } from 'zod';
 import type { Contexto } from '../comun/db.service';
-import { consultarApisPeru } from '../comun/apisperu';
+import { consultarRuc } from '../comun/padron';
 import { Ctx, Origen, OrigenPeticion, RequierePermiso, Usuario, UsuarioActual } from '../comun/peticion';
 import { IdValido } from '../comun/uuid.pipe';
 import { Valida } from '../comun/zod.pipe';
@@ -38,31 +38,9 @@ export class EmpresasController {
 
   @Get('consulta-ruc/:ruc')
   @RequierePermiso('empresas.gestionar')
-  async consultarRuc(@Param('ruc') ruc: string) {
+  consultarRuc(@Param('ruc') ruc: string) {
     if (!rucValido(ruc)) throw new BadRequestException({ mensaje: 'El RUC no es válido.' });
-    const contenido = await consultarApisPeru('ruc', ruc);
-    const esquema = z.object({
-      ruc: z.string(),
-      razonSocial: z.string().trim().min(1).max(200),
-      direccion: z.string().nullish(),
-      departamento: z.string().nullish(),
-      provincia: z.string().nullish(),
-      distrito: z.string().nullish(),
-      estado: z.string().nullish(),
-      condicion: z.string().nullish(),
-    }).safeParse(contenido);
-    if (!esquema.success || esquema.data.ruc !== ruc) {
-      throw new BadGatewayException({ mensaje: 'APIs Perú devolvió una respuesta no válida para el RUC.' });
-    }
-    const datos = esquema.data;
-    const domicilio = [datos.direccion, [datos.departamento, datos.provincia, datos.distrito].filter(Boolean).join(' - ')].filter(Boolean).join(', ');
-    return {
-      ruc: datos.ruc,
-      razonSocial: datos.razonSocial,
-      domicilioFiscal: domicilio.trim(),
-      estado: datos.estado ?? null,
-      condicion: datos.condicion ?? null,
-    };
+    return consultarRuc(ruc);
   }
 
   @Post()

@@ -6,9 +6,45 @@ import { ROLES } from './permisos';
 import { rucValido } from './ruc';
 
 const texto = (max: number) => z.string().trim().min(1, 'Campo obligatorio').max(max, `Máximo ${max} caracteres`);
+
+export const LIMITES = { razonSocial: 150, domicilioFiscal: 200, nombreUsuario: 120, motivo: 500 } as const;
+const ESPECIALES_SEGUIDOS = 3;
+
+/**
+ * Revisa un texto que escribe una persona: acepta tildes, ñ y signos comunes (. , & - ' ( ) / # ° y otros),
+ * pero no textos hechos solo de símbolos, más de 3 símbolos seguidos, más símbolos que letras y números,
+ * ni los signos < > ni caracteres invisibles. Devuelve el mensaje de error o null.
+ */
+export function revisarTexto(valor: string): string | null {
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001F\u007F<>]/.test(valor)) return 'No uses los signos < > ni caracteres especiales invisibles';
+  const letras = (valor.match(/\p{L}/gu) ?? []).length;
+  const alfanumericos = (valor.match(/[\p{L}\p{N}]/gu) ?? []).length;
+  const especiales = (valor.match(/[^\p{L}\p{N}\s]/gu) ?? []).length;
+  if (letras < 2) return 'Escribe al menos dos letras';
+  if (new RegExp(`[^\\p{L}\\p{N}\\s]{${ESPECIALES_SEGUIDOS + 1},}`, 'u').test(valor)) return `No pongas más de ${ESPECIALES_SEGUIDOS} símbolos seguidos`;
+  if (especiales > alfanumericos) return 'El texto tiene demasiados símbolos';
+  return null;
+}
+
+/** Texto obligatorio, con los espacios repetidos unidos en uno, hasta `max` caracteres y revisado con `revisarTexto`. */
+export const textoLegible = (max: number) => z.string()
+  .transform((v) => v.replace(/\s+/g, ' ').trim())
+  .pipe(z.string().min(1, 'Campo obligatorio').max(max, `Máximo ${max} caracteres`)
+    .superRefine((v, ctx) => {
+      const error = revisarTexto(v);
+      if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+    }));
+const textoLegibleOpcional = (max: number) => z.string()
+  .transform((v) => v.replace(/\s+/g, ' ').trim())
+  .pipe(z.string().max(max, `Máximo ${max} caracteres`)
+    .superRefine((v, ctx) => {
+      const error = v ? revisarTexto(v) : null;
+      if (error) ctx.addIssue({ code: z.ZodIssueCode.custom, message: error });
+    }));
 const correo = z.string().trim().toLowerCase().email('Correo no válido').max(160);
 const codigo = z.string().trim().regex(/^\d{6}$/, 'El código tiene 6 dígitos');
-const motivo = texto(500);
+const motivo = textoLegible(LIMITES.motivo);
 
 export const contrasenaNueva = z.string().superRefine((valor, ctx) => {
   const error = revisarContrasena(valor);
@@ -23,9 +59,9 @@ export const esquemaRestablecer = z.object({ token: z.string().min(20).max(200),
 export const esquemaCambioContrasena = z.object({ actual: z.string().min(1).max(200), nueva: contrasenaNueva });
 
 const roles = z.array(z.enum(ROLES)).min(1, 'Elige al menos un rol').transform((r) => [...new Set(r)]);
-export const esquemaCrearUsuario = z.object({ nombre: texto(120), correo, roles });
+export const esquemaCrearUsuario = z.object({ nombre: textoLegible(LIMITES.nombreUsuario), correo, roles });
 export const esquemaEditarUsuario = z
-  .object({ nombre: texto(120).optional(), estado: z.enum(['ACTIVO', 'INACTIVO']).optional() })
+  .object({ nombre: textoLegible(LIMITES.nombreUsuario).optional(), estado: z.enum(['ACTIVO', 'INACTIVO']).optional() })
   .refine((v) => v.nombre !== undefined || v.estado !== undefined, 'No hay cambios');
 export const esquemaRoles = z.object({ roles });
 
@@ -34,11 +70,11 @@ export const anioMes = z.string().refine(anioMesValido, 'Periodo no válido (AAA
 
 export const esquemaCrearEmpresa = z.object({
   ruc,
-  razonSocial: texto(200),
-  domicilioFiscal: z.string().trim().max(250).optional().transform((v) => v || undefined),
+  razonSocial: textoLegible(LIMITES.razonSocial),
+  domicilioFiscal: textoLegibleOpcional(LIMITES.domicilioFiscal).optional().transform((v) => v || undefined),
 });
 export const esquemaEditarEmpresa = z
-  .object({ razonSocial: texto(200).optional(), domicilioFiscal: z.string().trim().max(250).optional() })
+  .object({ razonSocial: textoLegible(LIMITES.razonSocial).optional(), domicilioFiscal: textoLegibleOpcional(LIMITES.domicilioFiscal).optional() })
   .refine((v) => v.razonSocial !== undefined || v.domicilioFiscal !== undefined, 'No hay cambios');
 export const esquemaBaja = z.object({
   fechaBaja: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha no válida'),
@@ -63,8 +99,8 @@ export const esquemaCredencialSire = z.object({
 export const esquemaCrearPeriodo = z.object({ anioMes });
 export const esquemaTransicion = z.object({
   hacia: z.enum(ESTADOS_PERIODO),
-  motivo: z.string().trim().max(500).optional(),
-  numeroOrden: z.string().trim().max(20).optional(),
+  motivo: textoLegibleOpcional(LIMITES.motivo).optional(),
+  numeroOrden: z.string().trim().max(20).regex(/^[A-Za-z0-9-]*$/, 'Solo letras, números y guiones').optional(),
   confirmarPendientes: z.boolean().optional(),
 });
 

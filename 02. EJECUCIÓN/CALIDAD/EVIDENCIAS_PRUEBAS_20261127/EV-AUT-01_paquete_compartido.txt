@@ -1,0 +1,32 @@
+RER Control · versión 0.5.0 · commit c8040ea · ejecutado el 27/11/2026 12:22 (hora de Lima) · Node v22.23.4 · PostgreSQL 16 (Docker local)
+
+✔ RUC: dígito verificador (0.706023ms)
+✔ permisos: la unión de Contador y Administrador (0.192681ms)
+✔ contraseña: longitud y comunes (0.158494ms)
+✔ periodo: nombre y mes que se abre el día 1 (0.182244ms)
+✔ SIRE: lee ventas CSV con BOM y convierte a céntimos (1.693451ms)
+✔ SIRE: el mismo contenido separado por | se lee igual (TXT) (0.222361ms)
+✔ SIRE: filas inválidas van al reporte (con su CAR) y el resto se carga (0.859874ms)
+✔ SIRE: formato desconocido y varias empresas se rechazan (0.485469ms)
+✔ SIRE: una fila editada (serie, número o RUC distinto del CAR) no se carga (0.382324ms)
+✔ SIRE: el total que no cuadra o que falta, y la moneda borrada con tipo de cambio, se rechazan (0.442856ms)
+✔ SIRE: sin la columna Moneda o sin RUC propio no se carga (0.27426ms)
+✔ SIRE: acepta el CSV guardado por Excel (punto y coma, coma decimal, ceros perdidos, fecha d/mm, fila de totales) (0.208962ms)
+✔ SIRE: un CAR o un RUC que Excel dejó en notación científica se recupera si coincide; si no, se explica (0.305344ms)
+✔ céntimos sin errores de redondeo (0.085665ms)
+✔ liquidación: casilla 100 de S/ 10,000 da 101 de S/ 1,800 (CP-RF13-01) (0.200191ms)
+✔ liquidación: 140 = 2,000 con saldo anterior 1,588 da 184 = 412 (CP-RF13-02) (0.081867ms)
+✔ liquidación: Renta RER de 301 = S/ 10,000 es S/ 150 (CP-RF13-03) (0.058307ms)
+✔ liquidación: saldo a favor, percepciones y redondeo por casilla (0.087126ms)
+✔ liquidación: compras comunes sin 12 meses de ventas no dan crédito y avisan (0.070786ms)
+✔ liquidación: diferencia con SUNAT mayor a S/ 1 es crítica; hasta S/ 1 no (CP-RF13-04) (0.138089ms)
+✔ textos: acepta nombres reales con signos comunes y rechaza los hechos de símbolos (1.347079ms)
+✔ textos: la razón social se limpia de espacios repetidos y tiene un máximo de 150 caracteres (1.281892ms)
+ℹ tests 22
+ℹ suites 0
+ℹ pass 22
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 66.924674

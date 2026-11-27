@@ -1,4 +1,4 @@
-import { esquemaCrearUsuario, NOMBRE_ROL, ROLES, type Rol } from '@rer/compartido';
+import { esquemaCrearUsuario, LIMITES, NOMBRE_ROL, revisarTexto, ROLES, type Rol } from '@rer/compartido';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
@@ -112,6 +112,7 @@ function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
   const { enviando, error, enviar } = useEnvio();
   const consulta = useEnvio();
   const correoValido = esquemaCrearUsuario.shape.correo.safeParse(correo).success;
+  const nombreMal = nombre.trim() ? revisarTexto(nombre) ?? undefined : undefined;
 
   if (temporal) {
     return (
@@ -132,19 +133,18 @@ function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
     <Modal titulo="Crear usuario" onCerrar={onCerrar}>
       <form onSubmit={async (e) => {
         e.preventDefault();
-        if (!correoValido || dniConsultado !== dni || consulta.enviando || enviando) return;
+        if (!correoValido || nombreMal || consulta.enviando || enviando) return;
         const r = await enviar(() => api<{ contrasenaTemporal: string }>('POST', '/usuarios', { nombre, correo, roles }));
         if (r) setTemporal(r.contrasenaTemporal);
       }}>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
-        <Campo etiqueta="DNI" ayuda="Ingresa los 8 dígitos del documento.">
+        <Campo etiqueta="DNI (opcional)" ayuda="Con los 8 dígitos puedes traer el nombre; si la consulta no está disponible, escríbelo a mano.">
           <input inputMode="numeric" autoComplete="off" maxLength={8} value={dni} disabled={consulta.enviando || enviando}
             onChange={(e) => {
               setDni(e.target.value.replace(/\D/g, ''));
-              setNombre('');
-              setDniConsultado(null);
+              if (dniConsultado) { setNombre(''); setDniConsultado(null); }
               consulta.limpiar();
-            }} required autoFocus />
+            }} autoFocus />
         </Campo>
         <button type="button" className="boton boton-secundario consulta-ruc" disabled={dni.length !== 8 || consulta.enviando || enviando}
           onClick={async () => {
@@ -159,8 +159,10 @@ function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
           <Icono nombre="buscar" /> {consulta.enviando ? 'Consultando…' : 'Consultar DNI'}
         </button>
         {consulta.error && <Aviso tipo="error">{consulta.error.message}</Aviso>}
-        {dniConsultado && <Aviso tipo="info">Nombre obtenido de APIs Perú. Revisa los datos antes de crear el usuario.</Aviso>}
-        <Campo etiqueta="Nombre completo" error={error?.errorDe('nombre')}><input value={nombre} readOnly maxLength={120} required /></Campo>
+        {dniConsultado && <Aviso tipo="info">Nombre obtenido de la consulta de DNI. Revisa los datos antes de crear el usuario.</Aviso>}
+        <Campo etiqueta="Nombre completo" error={nombreMal ?? error?.errorDe('nombre')}>
+          <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={LIMITES.nombreUsuario} required />
+        </Campo>
         <Campo etiqueta="Correo electrónico" error={error?.errorDe('correo') ?? (correoVisitado && !correoValido ? 'Ingresa un correo válido, por ejemplo nombre@empresa.com.' : undefined)}>
           <input type="email" autoComplete="email" value={correo} onChange={(e) => setCorreo(e.target.value)}
             onBlur={() => setCorreoVisitado(true)} maxLength={160} required />
@@ -168,7 +170,7 @@ function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
         <ElegirRoles roles={roles} onCambio={setRoles} />
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || consulta.enviando || dniConsultado !== dni || !nombre || !correoValido || roles.length === 0}>Crear</button>
+          <button className="boton" disabled={enviando || consulta.enviando || !nombre.trim() || !!nombreMal || !correoValido || roles.length === 0}>Crear</button>
         </div>
       </form>
     </Modal>
@@ -192,11 +194,13 @@ function EditarUsuario({ u, onCerrar, onListo }: PropsDialogo & { u: Usuario }) 
       }}>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
         <Campo etiqueta="Correo"><input value={u.correo} disabled /></Campo>
-        <Campo etiqueta="Nombre completo"><input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={120} required /></Campo>
+        <Campo etiqueta="Nombre completo" error={nombre.trim() ? revisarTexto(nombre) ?? undefined : undefined}>
+          <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={LIMITES.nombreUsuario} required />
+        </Campo>
         <ElegirRoles roles={roles} onCambio={setRoles} />
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || roles.length === 0}>Guardar</button>
+          <button className="boton" disabled={enviando || roles.length === 0 || !nombre.trim() || !!revisarTexto(nombre)}>Guardar</button>
         </div>
       </form>
     </Modal>

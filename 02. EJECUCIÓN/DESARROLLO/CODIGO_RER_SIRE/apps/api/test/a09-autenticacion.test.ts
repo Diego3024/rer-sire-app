@@ -249,7 +249,7 @@ describe('F-08 a F-10 gestión de usuarios', () => {
     const admin = await crearUsuario(['ADMINISTRADOR']);
     const s = await ingresar(app, admin);
     const otro = await crearUsuario(['PRACTICANTE']);
-    expect((await s.con('post', '/api/usuarios').send({ nombre: 'X', correo: otro.correo, roles: ['PRACTICANTE'] })).status).toBe(409);
+    expect((await s.con('post', '/api/usuarios').send({ nombre: 'Usuario Repetido', correo: otro.correo, roles: ['PRACTICANTE'] })).status).toBe(409);
     const r = await s.con('put', `/api/usuarios/${otro.id}/roles`).send({ roles: ['CONTADOR'] });
     expect(r.status).toBe(200);
     const [quitado] = await eventos(admin.id, 'ROL_QUITADO');

@@ -1,4 +1,4 @@
-import { nombrePeriodo, TRANSICIONES, type EstadoPeriodo, type Transicion } from '@rer/compartido';
+import { LIMITES, nombrePeriodo, revisarTexto, TRANSICIONES, type EstadoPeriodo, type Transicion } from '@rer/compartido';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { api, ErrorApi } from '../api';
@@ -298,8 +298,12 @@ function EditarEmpresa({ ficha, onCerrar, onListo }: PropsDialogo & { ficha: Fic
       }}>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
         <Campo etiqueta="RUC" ayuda="El RUC identifica a la empresa y no se cambia."><input className="mono" value={ficha.ruc} disabled /></Campo>
-        <Campo etiqueta="Razón social"><input value={razonSocial} onChange={(e) => setRazon(e.target.value)} maxLength={200} required /></Campo>
-        <Campo etiqueta="Domicilio fiscal"><input value={domicilioFiscal} onChange={(e) => setDomicilio(e.target.value)} maxLength={250} /></Campo>
+        <Campo etiqueta="Razón social" error={(razonSocial.trim() ? revisarTexto(razonSocial) : null) ?? error?.errorDe('razonSocial')} ayuda={`${razonSocial.length} de ${LIMITES.razonSocial} caracteres`}>
+          <input value={razonSocial} onChange={(e) => setRazon(e.target.value)} maxLength={LIMITES.razonSocial} required />
+        </Campo>
+        <Campo etiqueta="Domicilio fiscal" error={(domicilioFiscal.trim() ? revisarTexto(domicilioFiscal) : null) ?? error?.errorDe('domicilioFiscal')} ayuda={`${domicilioFiscal.length} de ${LIMITES.domicilioFiscal} caracteres`}>
+          <input value={domicilioFiscal} onChange={(e) => setDomicilio(e.target.value)} maxLength={LIMITES.domicilioFiscal} />
+        </Campo>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
           <button className="boton" disabled={enviando}>Guardar</button>

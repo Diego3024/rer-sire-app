@@ -187,7 +187,7 @@ test('el trabajo completo deja el archivo cifrado en el lote, registra el uso de
   const worker = new Pool({ connectionString: process.env.TEST_WORKER_DATABASE_URL });
   try {
     const q = async (sql: string, p: unknown[] = []) => (await migracion.query(sql, p)).rows;
-    const [u] = await q(`INSERT INTO usuario (nombre, correo, hash_contrasena) VALUES ('Worker', 'w' || floor(random()*1e9) || '@prueba.test', 'x') RETURNING id`);
+    const [u] = await q(`INSERT INTO usuario (nombre, correo, hash_contrasena) VALUES ('Worker ' || gen_random_uuid(), 'w' || floor(random()*1e9) || '@prueba.test', 'x') RETURNING id`);
     const ruc = '20999000038';
     const existente = await q(`SELECT id FROM cliente WHERE ruc = $1`, [ruc]);
     const clienteId = existente[0]?.id ?? (await q(`INSERT INTO cliente (ruc, razon_social, creado_por) VALUES ($1, 'WORKER DEMO', $2) RETURNING id`, [ruc, u.id]))[0].id;

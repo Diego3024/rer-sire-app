@@ -275,3 +275,5 @@
   .cartera-datos > div { border: 0; padding: 0; }
   .cartera-ver { grid-area: 3 / 1; justify-self: start; }
 }
+.cartera-identidad { min-width: 0; }
+.cartera-identidad strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
