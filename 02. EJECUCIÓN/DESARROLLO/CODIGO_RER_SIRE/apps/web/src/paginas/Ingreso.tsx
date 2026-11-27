@@ -1,7 +1,8 @@
 import { LONGITUD_MINIMA_CONTRASENA, revisarContrasena } from '@rer/compartido';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
+import { CampoClave, EnviarAcceso, MarcoAcceso } from '../componentes/Acceso';
 import { Aviso, Campo, useEnvio } from '../componentes/ui';
 import { useSesion, type Cuenta } from '../sesion';
 
@@ -12,7 +13,7 @@ type Respuesta =
 export function Ingreso() {
   const { iniciar, aviso } = useSesion();
   const [paso, setPaso] = useState<Respuesta | null>(null);
-  const { enviando, error, enviar } = useEnvio();
+  const { enviando, error, enviar, limpiar } = useEnvio();
 
   function avanzar(r: Respuesta | undefined) {
     if (!r) return;
@@ -21,47 +22,58 @@ export function Ingreso() {
   }
 
   return (
-    <div className="ingreso">
-      <div className="ingreso-tarjeta">
-        <div className="marca marca-grande">
-          <span className="marca-logo">RER</span>
-          <div>
-            <strong>RER Control</strong>
-            <small>Estudio Contable ABC</small>
-          </div>
-        </div>
-        {aviso && !paso && <Aviso tipo="atencion">{aviso}</Aviso>}
-        {error && <Aviso tipo="error">{error.message}</Aviso>}
-        {!paso && <PasoCredenciales enviando={enviando} onEnviar={(c, k) => enviar(() => api<Respuesta>('POST', '/sesiones', { correo: c, contrasena: k })).then(avanzar)} />}
-        {paso?.paso === 'CAMBIAR_CONTRASENA' && (
-          <PasoNuevaContrasena enviando={enviando} onEnviar={(nueva) => enviar(() => api<Respuesta>('POST', '/sesiones/primera-contrasena', { tokenParcial: paso.tokenParcial, nueva })).then(avanzar)} />
-        )}
-        {paso?.paso === 'ACTIVAR_SEGUNDO_FACTOR' && (
-          <PasoActivar tokenParcial={paso.tokenParcial} enviando={enviando} onEnviar={(codigo) => enviar(() => api<Respuesta>('POST', '/sesiones/segundo-factor', { tokenParcial: paso.tokenParcial, codigo })).then(avanzar)} />
-        )}
-        {paso?.paso === 'SEGUNDO_FACTOR' && (
-          <PasoCodigo enviando={enviando} onEnviar={(codigo) => enviar(() => api<Respuesta>('POST', '/sesiones/segundo-factor', { tokenParcial: paso.tokenParcial, codigo })).then(avanzar)} />
-        )}
-        {paso && <button type="button" className="enlace" onClick={() => setPaso(null)}>Volver al inicio</button>}
-      </div>
-    </div>
+    <MarcoAcceso>
+      {aviso && !paso && <Aviso tipo="atencion">{aviso}</Aviso>}
+      {error && <Aviso tipo="error">{error.message}</Aviso>}
+      {!paso && <PasoCredenciales enviando={enviando} onEditar={limpiar}
+        onEnviar={(c, k) => enviar(() => api<Respuesta>('POST', '/sesiones', { correo: c, contrasena: k })).then(avanzar)} />}
+      {paso?.paso === 'CAMBIAR_CONTRASENA' && (
+        <PasoNuevaContrasena enviando={enviando} onEnviar={(nueva) => enviar(() => api<Respuesta>('POST', '/sesiones/primera-contrasena', { tokenParcial: paso.tokenParcial, nueva })).then(avanzar)} />
+      )}
+      {paso?.paso === 'ACTIVAR_SEGUNDO_FACTOR' && (
+        <PasoActivar tokenParcial={paso.tokenParcial} enviando={enviando} onEnviar={(codigo) => enviar(() => api<Respuesta>('POST', '/sesiones/segundo-factor', { tokenParcial: paso.tokenParcial, codigo })).then(avanzar)} />
+      )}
+      {paso?.paso === 'SEGUNDO_FACTOR' && (
+        <PasoCodigo enviando={enviando} onEnviar={(codigo) => enviar(() => api<Respuesta>('POST', '/sesiones/segundo-factor', { tokenParcial: paso.tokenParcial, codigo })).then(avanzar)} />
+      )}
+      {paso && <button type="button" className="enlace" disabled={enviando} onClick={() => {
+        limpiar();
+        setPaso(null);
+      }}>Volver al inicio</button>}
+    </MarcoAcceso>
   );
 }
 
-function PasoCredenciales({ enviando, onEnviar }: { enviando: boolean; onEnviar: (correo: string, clave: string) => void }) {
+function PasoCredenciales({ enviando, onEditar, onEnviar }: {
+  enviando: boolean;
+  onEditar: () => void;
+  onEnviar: (correo: string, clave: string) => void;
+}) {
   const [correo, setCorreo] = useState('');
   const [clave, setClave] = useState('');
   return (
-    <form onSubmit={(e: FormEvent) => { e.preventDefault(); onEnviar(correo, clave); }}>
-      <h1>Ingresar</h1>
-      <Campo etiqueta="Correo">
-        <input type="email" autoComplete="username" value={correo} onChange={(e) => setCorreo(e.target.value)} required autoFocus />
+    <form onSubmit={(e) => {
+      e.preventDefault();
+      if (!enviando) {
+        onEnviar(correo.trim(), clave);
+      }
+    }}>
+      <h1>Iniciar sesión</h1>
+      <p className="acceso-subtitulo">Accede al portal de Estudio Contable ABC.</p>
+      <Campo etiqueta="Correo electrónico">
+        <input name="correo" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
+          placeholder="nombre@empresa.com" value={correo} required onChange={(e) => {
+            setCorreo(e.target.value);
+            onEditar();
+          }} />
       </Campo>
-      <Campo etiqueta="Contraseña">
-        <input type="password" autoComplete="current-password" value={clave} onChange={(e) => setClave(e.target.value)} required />
-      </Campo>
-      <button className="boton boton-ancho" disabled={enviando}>{enviando ? 'Verificando…' : 'Ingresar'}</button>
-      <Link className="enlace" to="/recuperar">¿Olvidaste tu contraseña?</Link>
+      <CampoClave name="contrasena" etiqueta="Contraseña" autoComplete="current-password"
+        placeholder="Ingresa tu contraseña" value={clave} required onChange={(e) => {
+          setClave(e.target.value);
+          onEditar();
+        }} />
+      <div className="acceso-recuperar"><Link className="enlace" to="/recuperar">¿Olvidaste tu contraseña?</Link></div>
+      <EnviarAcceso enviando={enviando} texto="Iniciar sesión" pendiente="Verificando…" />
     </form>
   );
 }
@@ -85,14 +97,12 @@ function PasoNuevaContrasena({ enviando, onEnviar }: { enviando: boolean; onEnvi
     <form onSubmit={(e) => { e.preventDefault(); if (!distinta) onEnviar(nueva); }}>
       <h1>Crea tu contraseña</h1>
       <p className="texto-suave">Tu contraseña actual es temporal. Crea una nueva para continuar.</p>
-      <Campo etiqueta="Nueva contraseña">
-        <input type="password" autoComplete="new-password" value={nueva} onChange={(e) => setNueva(e.target.value)} required autoFocus />
-      </Campo>
+      <CampoClave etiqueta="Nueva contraseña" autoComplete="new-password" value={nueva} onChange={(e) => setNueva(e.target.value)} required autoFocus />
       <ReglasContrasena valor={nueva} />
-      <Campo etiqueta="Repite la contraseña" error={distinta ? 'No coincide' : undefined}>
-        <input type="password" autoComplete="new-password" value={repite} onChange={(e) => setRepite(e.target.value)} required />
-      </Campo>
-      <button className="boton boton-ancho" disabled={enviando || distinta || revisarContrasena(nueva) !== null}>Guardar y continuar</button>
+      <CampoClave etiqueta="Repite la contraseña" error={distinta ? 'No coincide' : undefined}
+        autoComplete="new-password" value={repite} onChange={(e) => setRepite(e.target.value)} required />
+      <EnviarAcceso enviando={enviando} bloqueado={distinta || revisarContrasena(nueva) !== null}
+        texto="Guardar y continuar" pendiente="Guardando…" />
     </form>
   );
 }
@@ -113,7 +123,7 @@ function PasoCodigo({ enviando, onEnviar }: { enviando: boolean; onEnviar: (codi
       <h1>Código de verificación</h1>
       <p className="texto-suave">Abre tu aplicación autenticadora y escribe el código de RER Control.</p>
       <CampoCodigo valor={codigo} onCambio={setCodigo} />
-      <button className="boton boton-ancho" disabled={enviando || codigo.length !== 6}>Verificar</button>
+      <EnviarAcceso enviando={enviando} bloqueado={codigo.length !== 6} texto="Verificar" pendiente="Verificando…" />
     </form>
   );
 }
@@ -140,7 +150,7 @@ function PasoActivar({ tokenParcial, enviando, onEnviar }: { tokenParcial: strin
         <p className="cargando">Preparando el código…</p>
       )}
       <CampoCodigo valor={codigo} onCambio={setCodigo} />
-      <button className="boton boton-ancho" disabled={enviando || codigo.length !== 6}>Activar e ingresar</button>
+      <EnviarAcceso enviando={enviando} bloqueado={codigo.length !== 6} texto="Activar e ingresar" pendiente="Verificando…" />
     </form>
   );
 }

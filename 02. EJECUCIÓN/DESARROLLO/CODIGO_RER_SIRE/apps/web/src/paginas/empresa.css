@@ -1,0 +1,37 @@
+.pagina:has(> .ficha-empresa) { max-width: 1680px; }
+.ficha-empresa { color: var(--texto); }
+.ficha-volver { display: inline-block; color: var(--primario); font-weight: 600; margin: 4px 0 20px; text-underline-offset: 4px; }
+.ficha-cabecera { align-items: center; gap: 14px; margin-bottom: 26px; }
+.ficha-cabecera h1 { font-size: clamp(1.5rem, 2.5vw, 2.1rem); letter-spacing: -0.025em; overflow-wrap: anywhere; }
+.ficha-cabecera .texto-suave { margin: 3px 0 0; font-size: 1.02rem; }
+.ficha-cabecera .botones { margin: 0; }
+.ficha-acciones { position: relative; }
+.ficha-acciones summary { list-style: none; }
+.ficha-acciones summary::-webkit-details-marker { display: none; }
+.ficha-acciones[open] > button { position: absolute; z-index: 5; top: calc(100% + 5px); right: 0; white-space: nowrap; box-shadow: var(--sombra-alta); }
+.ficha-panel { border: 1px solid var(--borde); border-radius: 10px; background: var(--superficie); overflow: hidden; }
+.ficha-navegacion { display: flex; gap: 4px; padding: 0 18px; border-bottom: 1px solid var(--borde); overflow-x: auto; }
+.ficha-navegacion button { flex: none; padding: 16px 24px; color: var(--suave); font: inherit; font-weight: 600; background: transparent; border: 0; border-bottom: 3px solid transparent; cursor: pointer; }
+.ficha-navegacion button:hover { color: var(--primario); background: var(--superficie-2); }
+.ficha-navegacion button[aria-current] { color: var(--texto); border-color: var(--primario); }
+.ficha-empresa .ficha-contenido { display: grid; grid-template-columns: minmax(0, 1fr); padding: 24px; gap: 22px; }
+.ficha-contenido > [hidden] { display: none; }
+.ficha-contenido > .tarjeta { box-shadow: none; }
+.ficha-empresa .ficha-periodo { background: var(--primario-claro); border: 0; }
+.ficha-periodo h2 { font-size: clamp(1.4rem, 2.3vw, 2rem); margin: 0 0 6px; text-transform: capitalize; }
+.ficha-etiqueta { margin: 0 0 8px; color: var(--suave); font-weight: 600; }
+.ficha-sin-abrir { display: inline-block; margin-left: 10px; padding: 3px 10px; border: 1px solid var(--borde-fuerte); border-radius: 6px; font-size: 0.9rem; font-weight: 600; text-transform: none; vertical-align: middle; }
+.ficha-periodo .boton { margin-top: 10px; }
+.ficha-empresa .ficha-meses { padding: 0; border: 0; overflow-x: auto; }
+.ficha-meses h2 { margin-bottom: 14px; font-size: 1.45rem; }
+.ficha-meses .tabla { min-width: 420px; border: 1px solid var(--borde); }
+.ficha-meses .tabla th { text-transform: none; letter-spacing: 0; font-size: 0.9rem; }
+.ficha-meses .tabla td { vertical-align: middle; }
+.ficha-meses .tabla .enlace { margin: 0; font-weight: 600; }
+@media (max-width: 650px) {
+  .ficha-cabecera .botones { width: 100%; }
+  .ficha-navegacion { padding-inline: 8px; }
+  .ficha-navegacion button { padding: 13px 14px; }
+  .ficha-empresa .ficha-contenido { padding: 16px; }
+  .ficha-sin-abrir { margin: 8px 0 0; }
+}
