@@ -17,7 +17,9 @@ const ESPECIALES_SEGUIDOS = 3;
  */
 export function revisarTexto(valor: string): string | null {
   // eslint-disable-next-line no-control-regex
-  if (/[\u0000-\u001F\u007F<>]/.test(valor)) return 'No uses los signos < > ni caracteres especiales invisibles';
+  if (/[\u0000-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF<>]/.test(valor)) {
+    return 'No uses los signos < > ni caracteres especiales invisibles';
+  }
   const letras = (valor.match(/\p{L}/gu) ?? []).length;
   const alfanumericos = (valor.match(/[\p{L}\p{N}]/gu) ?? []).length;
   const especiales = (valor.match(/[^\p{L}\p{N}\s]/gu) ?? []).length;
@@ -104,7 +106,7 @@ export const esquemaTransicion = z.object({
   confirmarPendientes: z.boolean().optional(),
 });
 
-const importeManual = z.coerce.number().min(0, 'No puede ser negativo').max(99999999, 'Importe demasiado alto');
+const importeManual = z.coerce.number().finite('Importe no válido').min(0, 'No puede ser negativo').max(99999999, 'Importe demasiado alto');
 export const esquemaLiquidacion = z.object({
   manuales: z.object({
     saldoFavorAnterior: importeManual,
@@ -115,7 +117,7 @@ export const esquemaLiquidacion = z.object({
     pagosPrevios: importeManual,
     intereses: importeManual,
   }),
-  sunat: z.record(z.string().regex(/^\d{3}$/), z.coerce.number().min(-99999999).max(99999999)),
+  sunat: z.record(z.string().regex(/^\d{3}$/), z.coerce.number().finite('Importe no válido').min(-99999999).max(99999999)),
 });
 
 export type Ingreso = z.infer<typeof esquemaIngreso>;

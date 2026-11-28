@@ -216,6 +216,9 @@ test('textos: acepta nombres reales con signos comunes y rechaza los hechos de s
   assert.match(revisarTexto('Empresa &$&% S.A.C.')!, /3 símbolos seguidos/);
   assert.match(revisarTexto('A.B.$.%.&.(.)')!, /demasiados símbolos|seguidos/);
   assert.match(revisarTexto('Empresa <script>')!, /< >/);
+  assert.match(revisarTexto('Empresa\u200BDemo S.A.C.')!, /invisibles/);
+  assert.match(revisarTexto('Empresa\u00ADDemo S.A.C.')!, /invisibles/);
+  assert.match(revisarTexto('Empresa\u202EDemo S.A.C.')!, /invisibles/);
 });
 
 test('textos: la razón social se limpia de espacios repetidos y tiene un máximo de 150 caracteres', () => {
