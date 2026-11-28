@@ -125,7 +125,16 @@ export class SireCliente {
     const ruta = RUTA_PROPUESTA[registro].replace('{periodo}', periodo);
     const parametros = new URLSearchParams({ codTipoArchivo: '0' });
     if (registro === 'COMPRA') parametros.set('codOrigenEnvio', '2');
-    const solicitud = await this.json(await this.pedir(`${this.config.apiUrl}${ruta}?${parametros}`, token));
+    let solicitud: unknown;
+    try {
+      solicitud = await this.json(await this.pedir(`${this.config.apiUrl}${ruta}?${parametros}`, token));
+    } catch (e) {
+      if (e instanceof ErrorSire && e.tipo === 'SIN_DATOS') {
+        const msg = registro === 'VENTA' ? 'SUNAT no registra ventas para este mes.' : 'SUNAT no registra compras para este mes.';
+        throw new ErrorSire(msg, 'SIN_DATOS', e.estado, e.detalle);
+      }
+      throw e;
+    }
     const ticket = buscarTexto(solicitud, ['numTicket', 'num_ticket']);
     if (!ticket) throw new ErrorSire('SUNAT no devolvió el número de ticket de la descarga.', 'RESPUESTA');
 
