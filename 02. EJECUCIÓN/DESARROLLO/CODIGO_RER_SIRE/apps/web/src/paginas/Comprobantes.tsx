@@ -266,11 +266,6 @@ export function ComprobantesDelMes({
                         </li>
                       ))}
                     </ul>
-                    {conAlertas > 0 && (
-                      <Link className="enlace-alerta" to={`/empresas/${clienteId}/comprobantes/${ruta(r)}?alerta=TODAS`}>
-                        <Icono nombre="alerta" tamano={16} /> {conAlertas} {conAlertas === 1 ? 'comprobante con alertas' : 'comprobantes con alertas'}
-                      </Link>
-                    )}
                   </>
                 )}
                 <div className="botones">
@@ -300,6 +295,11 @@ export function ComprobantesDelMes({
                     {!conCredencial && <><strong>SIRE bloqueado:</strong> faltan credenciales SIRE. </>}
                     Propuesta desde SUNAT Operaciones en Línea › SIRE (<code>.txt</code>, <code>.csv</code> o <code>.zip</code>, máx. 10 MB).
                   </small>
+                )}
+                {total > 0 && conAlertas > 0 && (
+                  <Link className="enlace-alerta" style={{ marginTop: 10 }} to={`/empresas/${clienteId}/comprobantes/${ruta(r)}?alerta=TODAS`}>
+                    <Icono nombre="alerta" tamano={16} /> {conAlertas} {conAlertas === 1 ? 'comprobante con alertas' : 'comprobantes con alertas'}
+                  </Link>
                 )}
                 {descarga?.registro === r && (
                   descarga.error

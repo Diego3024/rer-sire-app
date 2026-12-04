@@ -7,7 +7,8 @@
 .liquidacion-resumen small { color: var(--suave); }
 .liquidacion-critica { border-color: var(--peligro); }
 .liquidacion-critica strong { color: var(--peligro); }
-.liquidacion-manuales { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
+.liquidacion-manuales { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; align-items: end; }
+.liquidacion-manuales .campo { margin-bottom: 0; height: 100%; justify-content: flex-end; }
 .liquidacion-tabla .liquidacion-grupo td { background: var(--superficie-2); font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--suave); }
 .liquidacion-tabla .liquidacion-fila-critica td { background: var(--rojo-f); }
 .liquidacion-sunat { width: 110px; text-align: right; padding: 4px 6px; }

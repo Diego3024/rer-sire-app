@@ -278,16 +278,21 @@ kbd { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; border
 .recorte { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Botones */
-.boton { background: var(--primario); color: var(--sobre-primario); border: 1px solid var(--primario); border-radius: 6px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; }
-.boton:hover:not(:disabled) { background: var(--primario-oscuro); border-color: var(--primario-oscuro); }
-.boton:disabled { opacity: 0.55; cursor: not-allowed; }
+.boton { background: var(--primario); color: var(--sobre-primario); border: 1px solid var(--primario); border-radius: 6px; padding: 8px 14px; font: inherit; font-weight: 600; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; min-height: 38px; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.12); transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease, transform 80ms ease; }
+.boton:hover:not(:disabled) { background: var(--primario-oscuro); border-color: var(--primario-oscuro); box-shadow: 0 2px 6px rgba(23, 74, 109, 0.24); }
+.boton:active:not(:disabled) { transform: translateY(1px); }
+.boton:disabled { opacity: 0.55; cursor: not-allowed; box-shadow: none; }
 :root[data-tema="oscuro"] .boton:disabled { opacity: 1; background: var(--superficie-3); color: var(--suave); border-color: var(--borde-fuerte); }
-.boton-secundario { background: var(--superficie); color: var(--primario); border-color: var(--primario-borde); }
-.boton-secundario:hover:not(:disabled) { background: var(--primario-claro); border-color: var(--primario-borde); }
+.boton-secundario { background: var(--primario-claro); color: var(--primario-oscuro); border-color: #8cb2cf; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.09), inset 0 -1px 0 rgba(31, 95, 139, 0.12); }
+.boton-secundario:hover:not(:disabled) { background: #d5e6f4; border-color: var(--primario); color: var(--primario-oscuro); box-shadow: 0 2px 5px rgba(31, 95, 139, 0.18); }
+:root[data-tema="oscuro"] .boton-secundario { background: var(--primario-claro); color: #a8d5f7; border-color: #46749a; }
+:root[data-tema="oscuro"] .boton-secundario:hover:not(:disabled) { background: #234561; border-color: var(--primario); color: #d6ecff; }
 .boton-peligro { background: var(--peligro); border-color: var(--peligro); color: #fff; }
 .boton-peligro:hover:not(:disabled) { background: #8f1c13; border-color: #8f1c13; }
-.boton-peligro-suave { background: var(--superficie); color: var(--peligro); border-color: var(--rojo-b); }
-.boton-peligro-suave:hover:not(:disabled) { background: var(--peligro-claro); border-color: var(--rojo-b); }
+.boton-peligro-suave { background: var(--peligro-claro); color: var(--peligro); border-color: #e69d96; box-shadow: 0 1px 2px rgba(180, 35, 24, 0.09); }
+.boton-peligro-suave:hover:not(:disabled) { background: #fad7d3; border-color: var(--peligro); box-shadow: 0 2px 5px rgba(180, 35, 24, 0.16); }
+:root[data-tema="oscuro"] .boton-peligro-suave { border-color: #8a3a33; }
+:root[data-tema="oscuro"] .boton-peligro-suave:hover:not(:disabled) { background: #4d2421; border-color: var(--peligro); }
 .boton-ancho { width: 100%; margin-top: 6px; justify-content: center; }
 .boton-icono { background: none; border: 0; line-height: 1; cursor: pointer; color: var(--suave); padding: 6px; border-radius: 6px; display: inline-grid; place-items: center; }
 .boton-icono:hover { background: var(--superficie-3); color: var(--texto); }

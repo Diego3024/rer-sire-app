@@ -404,7 +404,7 @@ export function Empresa() {
                           </div>
                           <Link className="boton boton-secundario ficha-checklist-btn" to={`/empresas/${ficha.id}/liquidacion`}>
                             <Icono nombre="calculadora" tamano={15} />
-                            <span>Ver liquidación</span>
+                            <span>Ver declaración mensual</span>
                             <Icono nombre="flechaDerecha" tamano={14} />
                           </Link>
                         </li>
