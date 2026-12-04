@@ -1,10 +1,11 @@
 import { esquemaCrearUsuario, LIMITES, NOMBRE_ROL, revisarTexto, ROLES, type Rol } from '@rer/compartido';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
-import { Aviso, Campo, Cargando, Insignia, Modal, useEnvio } from '../componentes/ui';
-import { fechaHora } from '../formato';
+import { Avatar, Aviso, Campo, Cargando, Modal, PaginacionTabla, useEnvio, Vacio } from '../componentes/ui';
+import { fechaHora, navegarPestanas, normalizarTexto, useTitulo } from '../formato';
 import { useSesion } from '../sesion';
 import { Icono } from '../componentes/iconos';
+import './usuarios.css';
 
 interface Usuario {
   id: string;
@@ -18,13 +19,21 @@ interface Usuario {
 }
 
 type Dialogo = { tipo: 'crear' } | { tipo: 'editar'; u: Usuario } | { tipo: 'estado'; u: Usuario };
+type FiltroEstado = 'TODOS' | 'ACTIVO' | 'INACTIVO';
 
 export function Usuarios() {
   const { puede, cuenta } = useSesion();
   const [lista, setLista] = useState<Usuario[] | null>(null);
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
+  const [buscar, setBuscar] = useState('');
+  const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>('TODOS');
+  const [filtroRol, setFiltroRol] = useState<string>('TODOS');
+  const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(10);
   const gestiona = puede('usuarios.gestionar');
+
+  useTitulo('Usuarios');
 
   const cargar = useCallback(() => {
     api<Usuario[]>('GET', '/usuarios').then(setLista).catch(() => setLista([]));
@@ -36,49 +45,192 @@ export function Usuarios() {
     cargar();
   };
 
+  const todos = lista ?? [];
+  const activosCount = todos.filter((u) => u.estado === 'ACTIVO').length;
+  const inactivosCount = todos.filter((u) => u.estado === 'INACTIVO').length;
+
+  const filtrados = todos.filter((u) => {
+    if (filtroEstado !== 'TODOS' && u.estado !== filtroEstado) return false;
+    if (filtroRol !== 'TODOS' && !u.roles.includes(filtroRol as Rol)) return false;
+    const q = normalizarTexto(buscar);
+    if (!q) return true;
+    return normalizarTexto(`${u.nombre} ${u.correo} ${u.roles.map((r) => NOMBRE_ROL[r]).join(' ')}`).includes(q);
+  });
+  const totalPaginas = Math.max(1, Math.ceil(filtrados.length / porPagina));
+  const paginaActual = Math.min(pagina, totalPaginas);
+  const visibles = filtrados.slice((paginaActual - 1) * porPagina, paginaActual * porPagina);
+  const hayFiltros = Boolean(buscar.trim() || filtroEstado !== 'TODOS' || filtroRol !== 'TODOS');
+
   return (
-    <>
-      <div className="encabezado">
+    <div className="usuarios-pagina">
+      <div className="encabezado usuarios-encabezado">
         <div>
           <h1>Usuarios</h1>
-          <p className="texto-suave">Personas del estudio con acceso a RER Control.</p>
+          <p className="texto-suave">Personas del estudio con acceso a RER Control y estado de su seguridad.</p>
         </div>
-        {gestiona && <button type="button" className="boton" onClick={() => setDialogo({ tipo: 'crear' })}>Crear usuario</button>}
+        {gestiona && <button type="button" className="boton" onClick={() => setDialogo({ tipo: 'crear' })}><Icono nombre="mas" tamano={16} /> Crear usuario</button>}
       </div>
       {mensaje && <Aviso tipo="exito">{mensaje}</Aviso>}
       {!lista ? <Cargando /> : (
-        <div className="tabla-contenedor">
-          <table className="tabla">
-            <thead>
-              <tr><th>Nombre</th><th>Correo</th><th>Roles</th><th>Empresas</th><th>Estado</th><th>Último ingreso</th>{gestiona && <th />}</tr>
-            </thead>
-            <tbody>
-              {lista.map((u) => (
-                <tr key={u.id}>
-                  <td>{u.nombre}{u.id === cuenta?.id && <span className="etiqueta-yo">tú</span>}</td>
-                  <td>{u.correo}</td>
-                  <td>{u.roles.map((r) => NOMBRE_ROL[r]).join(' · ')}</td>
-                  <td>{u.empresasVigentes}</td>
-                  <td><Insignia estado={u.estado} texto={u.estado === 'ACTIVO' ? 'Activo' : 'Desactivado'} /></td>
-                  <td>{fechaHora(u.ultimoIngreso)}</td>
-                  {gestiona && (
-                    <td className="acciones-fila">
-                      <button type="button" className="enlace" onClick={() => setDialogo({ tipo: 'editar', u })}>Editar</button>
-                      {u.id !== cuenta?.id && (
-                        <button type="button" className="enlace" onClick={() => setDialogo({ tipo: 'estado', u })}>{u.estado === 'ACTIVO' ? 'Desactivar' : 'Reactivar'}</button>
+        <div className="usuarios-card">
+          <div className="usuarios-toolbar">
+            <div className="usuarios-toolbar-izq">
+              <div
+                className="usuarios-tabs"
+                role="tablist"
+                aria-label="Filtrar usuarios por estado"
+                onKeyDown={(e) => navegarPestanas(e, ['TODOS', 'ACTIVO', 'INACTIVO'] as const, filtroEstado, (v) => { setFiltroEstado(v); setPagina(1); })}
+              >
+                {([
+                  ['TODOS', 'Todos', todos.length],
+                  ['ACTIVO', 'Activos', activosCount],
+                  ['INACTIVO', 'Inactivos', inactivosCount],
+                ] as const).map(([val, label, count]) => (
+                  <button
+                    key={val}
+                    type="button"
+                    role="tab"
+                    className="usuarios-tab"
+                    aria-selected={filtroEstado === val}
+                    onClick={() => { setFiltroEstado(val); setPagina(1); }}
+                  >
+                    <span>{label}</span>
+                    <span className="usuarios-tab-num">{count}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div className="usuarios-toolbar-der">
+              <label className="buscador usuarios-buscador">
+                <Icono nombre="buscar" tamano={16} />
+                <input
+                  type="search"
+                  placeholder="Buscar usuario, correo o rol…"
+                  aria-label="Buscar usuario"
+                  value={buscar}
+                  onChange={(e) => { setBuscar(e.target.value); setPagina(1); }}
+                />
+              </label>
+              <select
+                className="usuarios-select"
+                aria-label="Filtrar por rol"
+                value={filtroRol}
+                onChange={(e) => { setFiltroRol(e.target.value); setPagina(1); }}
+              >
+                <option value="TODOS">Rol: Todos</option>
+                {ROLES.map((r) => <option key={r} value={r}>{NOMBRE_ROL[r]}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {visibles.length === 0 ? (
+            <div style={{ padding: 24 }}>
+              <Vacio icono="buscar" titulo="No hay usuarios que coincidan">
+                {hayFiltros && (
+                  <button type="button" className="enlace" onClick={() => { setBuscar(''); setFiltroEstado('TODOS'); setFiltroRol('TODOS'); setPagina(1); }}>
+                    Limpiar filtros
+                  </button>
+                )}
+              </Vacio>
+            </div>
+          ) : (
+            <div className="usuarios-tabla-wrap">
+              <table className="tabla tabla-adaptable usuarios-tabla">
+                <thead>
+                  <tr>
+                    <th>Usuario</th>
+                    <th>Estado</th>
+                    <th>Roles</th>
+                    <th>2FA</th>
+                    <th className="col-num">Empresas</th>
+                    <th>Último ingreso</th>
+                    {gestiona && <th className="col-acciones-hd">Acciones</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {visibles.map((u) => (
+                    <tr key={u.id}>
+                      <td data-principal="true">
+                        <div className="usuario-celda">
+                          <Avatar nombre={u.nombre} tamano="md" estado={u.estado} />
+                          <div>
+                            <div className="usuario-nombre-linea">
+                              <strong>{u.nombre}</strong>
+                              {u.id === cuenta?.id && <span className="etiqueta-yo">tú</span>}
+                            </div>
+                            <div className="usuario-correo">{u.correo}</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td data-etiqueta="Estado">
+                        <span className={`usr-badge ${u.estado === 'ACTIVO' ? 'usr-badge-activo' : 'usr-badge-inactivo'}`}>
+                          <span className="usr-dot" aria-hidden="true" />
+                          <span>{u.estado === 'ACTIVO' ? 'Activo' : 'Desactivado'}</span>
+                        </span>
+                      </td>
+                      <td data-etiqueta="Roles">
+                        <div className="usr-roles">
+                          {u.roles.map((r) => <span key={r} className={`usr-badge usr-rol-${r}`}>{NOMBRE_ROL[r]}</span>)}
+                        </div>
+                      </td>
+                      <td data-etiqueta="2FA">
+                        <span className={`usr-badge ${u.totpActivo ? 'usr-badge-2fa-on' : 'usr-badge-2fa-off'}`}>
+                          {u.totpActivo ? <Icono nombre="check" tamano={12} /> : <Icono nombre="info" tamano={12} />}
+                          <span>{u.totpActivo ? 'Activo' : 'Pendiente'}</span>
+                        </span>
+                      </td>
+                      <td className="col-num" data-etiqueta="Empresas">
+                        <span className={`usr-empresas-pill${u.empresasVigentes === 0 ? ' cero' : ''}`}>{u.empresasVigentes}</span>
+                      </td>
+                      <td data-etiqueta="Último ingreso" className="usr-fecha">{fechaHora(u.ultimoIngreso)}</td>
+                      {gestiona && (
+                        <td className="celda-acciones" data-etiqueta="Acciones">
+                          <div className="acciones-fila">
+                            <button
+                              type="button"
+                              className="usr-icon-btn"
+                              data-tooltip="Editar"
+                              aria-label={`Editar a ${u.nombre}`}
+                              onClick={() => setDialogo({ tipo: 'editar', u })}
+                            >
+                              <Icono nombre="editar" tamano={16} />
+                            </button>
+                            {u.id !== cuenta?.id && (
+                              <button
+                                type="button"
+                                className={u.estado === 'ACTIVO' ? 'usr-icon-btn usr-icon-btn-peligro' : 'usr-icon-btn usr-icon-btn-exito'}
+                                data-tooltip={u.estado === 'ACTIVO' ? 'Desactivar' : 'Reactivar'}
+                                aria-label={`${u.estado === 'ACTIVO' ? 'Desactivar' : 'Reactivar'} a ${u.nombre}`}
+                                onClick={() => setDialogo({ tipo: 'estado', u })}
+                              >
+                                <Icono nombre={u.estado === 'ACTIVO' ? 'excluir' : 'checkCirculo'} tamano={16} />
+                              </button>
+                            )}
+                          </div>
+                        </td>
                       )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          <PaginacionTabla
+            pagina={paginaActual}
+            totalPaginas={totalPaginas}
+            totalFilas={filtrados.length}
+            porPagina={porPagina}
+            opciones={[10, 20, 25]}
+            onCambiarPagina={setPagina}
+            onCambiarPorPagina={setPorPagina}
+          />
         </div>
       )}
       {dialogo?.tipo === 'crear' && <CrearUsuario onCerrar={() => setDialogo(null)} onListo={terminar} />}
-      {dialogo?.tipo === 'editar' && <EditarUsuario u={dialogo.u} onCerrar={() => setDialogo(null)} onListo={terminar} />}
+      {dialogo?.tipo === 'editar' && <EditarUsuario u={dialogo.u} esPropio={dialogo.u.id === cuenta?.id} onCerrar={() => setDialogo(null)} onListo={terminar} />}
       {dialogo?.tipo === 'estado' && <CambiarEstadoUsuario u={dialogo.u} onCerrar={() => setDialogo(null)} onListo={terminar} />}
-    </>
+    </div>
   );
 }
 
@@ -88,8 +240,9 @@ interface PropsDialogo {
 }
 
 function ElegirRoles({ roles, onCambio }: { roles: Rol[]; onCambio: (r: Rol[]) => void }) {
+  const sinRoles = roles.length === 0;
   return (
-    <fieldset className="casillas">
+    <fieldset className={`casillas${sinRoles ? ' casillas-error' : ''}`}>
       <legend>Roles</legend>
       {ROLES.map((r) => (
         <label key={r}>
@@ -97,6 +250,7 @@ function ElegirRoles({ roles, onCambio }: { roles: Rol[]; onCambio: (r: Rol[]) =
           {NOMBRE_ROL[r]}
         </label>
       ))}
+      {sinRoles && <span className="campo-error" role="alert">Selecciona al menos un rol.</span>}
     </fieldset>
   );
 }
@@ -177,14 +331,17 @@ function CrearUsuario({ onCerrar, onListo }: PropsDialogo) {
   );
 }
 
-function EditarUsuario({ u, onCerrar, onListo }: PropsDialogo & { u: Usuario }) {
+function EditarUsuario({ u, esPropio, onCerrar, onListo }: PropsDialogo & { u: Usuario; esPropio: boolean }) {
   const [nombre, setNombre] = useState(u.nombre);
   const [roles, setRoles] = useState<Rol[]>(u.roles);
+  const [confirmaQuitarAdmin, setConfirmaQuitarAdmin] = useState(false);
   const { enviando, error, enviar } = useEnvio();
+  const quitaPropioAdmin = esPropio && u.roles.includes('ADMINISTRADOR') && !roles.includes('ADMINISTRADOR');
   return (
     <Modal titulo="Editar usuario" onCerrar={onCerrar}>
       <form onSubmit={async (e) => {
         e.preventDefault();
+        if (quitaPropioAdmin && !confirmaQuitarAdmin) return;
         const r = await enviar(async () => {
           if (nombre !== u.nombre) await api('PATCH', `/usuarios/${u.id}`, { nombre });
           if ([...roles].sort().join() !== [...u.roles].sort().join()) await api('PUT', `/usuarios/${u.id}/roles`, { roles });
@@ -197,10 +354,19 @@ function EditarUsuario({ u, onCerrar, onListo }: PropsDialogo & { u: Usuario }) 
         <Campo etiqueta="Nombre completo" error={nombre.trim() ? revisarTexto(nombre) ?? undefined : undefined}>
           <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={LIMITES.nombreUsuario} required />
         </Campo>
-        <ElegirRoles roles={roles} onCambio={setRoles} />
+        <ElegirRoles roles={roles} onCambio={(r) => { setRoles(r); if (r.includes('ADMINISTRADOR')) setConfirmaQuitarAdmin(false); }} />
+        {quitaPropioAdmin && (
+          <>
+            <Aviso tipo="atencion">Estás quitándote el rol de Administrador. Al guardar perderás acceso a la gestión de usuarios y configuración.</Aviso>
+            <label className="interruptor">
+              <input type="checkbox" checked={confirmaQuitarAdmin} onChange={(e) => setConfirmaQuitarAdmin(e.target.checked)} />
+              Confirmo que quiero quitarme el rol de Administrador
+            </label>
+          </>
+        )}
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || roles.length === 0 || !nombre.trim() || !!revisarTexto(nombre)}>Guardar</button>
+          <button className="boton" disabled={enviando || roles.length === 0 || !nombre.trim() || !!revisarTexto(nombre) || (quitaPropioAdmin && !confirmaQuitarAdmin)}>Guardar</button>
         </div>
       </form>
     </Modal>

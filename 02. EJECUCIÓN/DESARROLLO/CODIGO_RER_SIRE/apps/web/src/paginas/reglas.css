@@ -1,32 +1,273 @@
-.pagina:has(> .reglas-pagina) { max-width: 1680px; }
+/* Reglas · Estilo shadcn/ui Table + Badge + Outline Button */
+
 .reglas-pagina { color: var(--texto); }
 .reglas-encabezado { align-items: flex-start; margin: 2px 0 8px; }
-.reglas-encabezado h1 { font-size: clamp(1.9rem, 3vw, 2.45rem); letter-spacing: -0.035em; }
-.reglas-encabezado .texto-suave { margin-top: 4px; font-size: 1.05rem; }
-.reglas-nota { display: flex; align-items: center; gap: 8px; color: var(--suave); margin: 0 0 22px; }
-.reglas-nota .icono { color: var(--primario); }
-.reglas-filtros { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-.reglas-pagina .reglas-buscador { max-width: 440px; flex: 1 1 260px; min-width: 0; }
+.reglas-encabezado h1 { font-size: clamp(1.85rem, 2.8vw, 2.35rem); letter-spacing: -0.03em; }
+.reglas-encabezado .texto-suave { margin-top: 4px; font-size: 0.98rem; }
+
+/* Alert banner estilo shadcn/ui */
+.reglas-alerta-shadcn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  margin: 0 0 18px;
+  border-radius: 8px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--suave);
+  font-size: 0.88rem;
+}
+.reglas-alerta-shadcn .icono { color: var(--primario); flex-shrink: 0; }
+
+/* Barra de filtros */
+.reglas-filtros { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+.reglas-pagina .reglas-buscador { max-width: 420px; flex: 1 1 260px; min-width: 0; }
 .reglas-buscador input { min-width: 0; }
-.reglas-filtros select { width: auto; flex: 0 1 220px; cursor: pointer; }
-.reglas-tabla .tabla { min-width: 850px; }
-.reglas-tabla .tabla td { vertical-align: middle; }
-.reglas-tabla .col-regla { width: 38%; min-width: 300px; }
-.reglas-tabla .col-regla strong { font-size: 0.96rem; }
-.reglas-tabla .tabla th { text-transform: uppercase; }
-.reglas-tabla .tabla td:last-child { white-space: nowrap; }
-.regla-version { min-width: 80px; }
-.regla-version summary { color: var(--primario); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
-.regla-version .motivo { min-width: 130px; }
-.reglas-pie { margin: 14px 0 0; color: var(--suave); }
+.reglas-filtros select { width: auto; flex: 0 1 210px; cursor: pointer; }
+
+/* Card y Tabla estilo shadcn/ui (ui.shadcn.com/docs/components/base/table) */
+.shadcn-table-card {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+.shadcn-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.shadcn-table thead tr {
+  border-bottom: 1px solid var(--borde);
+  background: var(--superficie-2);
+}
+.shadcn-table thead th {
+  height: 44px;
+  padding: 0 14px;
+  text-align: left;
+  vertical-align: middle;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--suave);
+  text-transform: none;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+.shadcn-table thead th.col-acciones-hd { text-align: right; }
+.shadcn-table tbody tr {
+  border-bottom: 1px solid var(--borde);
+  transition: background-color 140ms ease;
+}
+.shadcn-table tbody tr:last-child { border-bottom: 0; }
+.shadcn-table tbody tr:hover { background: var(--superficie-2); }
+.shadcn-table tbody td {
+  padding: 13px 14px;
+  vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+.shadcn-table .col-regla strong {
+  display: inline-block;
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--texto);
+  letter-spacing: -0.01em;
+}
+.shadcn-table .col-regla .motivo {
+  margin-top: 3px;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  color: var(--suave);
+}
+.shadcn-table .col-parametros { font-size: 0.83rem; line-height: 1.4; }
+.shadcn-table .celda-acciones { text-align: right; }
+.shadcn-table .acciones-fila { justify-content: flex-end; }
+
+/* TableFooter estilo shadcn/ui */
+.shadcn-table tfoot tr.shadcn-table-footer {
+  border-top: 1px solid var(--borde);
+  background: var(--superficie-2);
+}
+.shadcn-table tfoot tr.shadcn-table-footer td {
+  padding: 11px 14px;
+  font-size: 0.82rem;
+  color: var(--suave);
+}
+.shadcn-table tfoot .shadcn-footer-conteo {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.shadcn-table tfoot .shadcn-footer-conteo strong { color: var(--texto); }
+
+/* Badges estilo shadcn/ui (ui.shadcn.com/docs/components/badge) */
+.shadcn-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: nowrap;
+  letter-spacing: -0.005em;
+}
+.shadcn-badge .icono { flex-shrink: 0; }
+
+/* Severidad Crítica (Destructive) */
+.shadcn-badge-sev-critica {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+/* Severidad Alta (Warning Orange) */
+.shadcn-badge-sev-alta {
+  background: #fff7ed;
+  border-color: #fed7aa;
+  color: #c2410c;
+}
+/* Severidad Media (Caution Amber) */
+.shadcn-badge-sev-media {
+  background: #fefce8;
+  border-color: #fde047;
+  color: #a16207;
+}
+/* Severidad Informativa (Info Blue) */
+.shadcn-badge-sev-info {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+/* Badge de alcance ("Aplica a") */
+.shadcn-badge-scope {
+  border-radius: 6px;
+  background: var(--superficie-2);
+  border-color: var(--borde);
+  color: var(--texto);
+  font-weight: 500;
+}
+
+/* Badge de versión ("v1") */
+.regla-version summary {
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+.regla-version summary::-webkit-details-marker { display: none; }
+.regla-version summary::before {
+  content: '▸';
+  font-size: 0.72rem;
+  color: var(--suave);
+  transition: transform 140ms ease;
+}
+.regla-version[open] summary::before { transform: rotate(90deg); color: var(--primario); }
+.shadcn-badge-version {
+  border-radius: 6px;
+  background: var(--superficie);
+  border-color: var(--borde);
+  color: var(--texto);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-weight: 600;
+  padding: 2px 8px;
+}
+.regla-version summary:hover .shadcn-badge-version {
+  border-color: var(--primario);
+  color: var(--primario);
+  background: var(--primario-claro);
+}
+.regla-version .motivo {
+  margin-top: 5px;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: var(--suave);
+  overflow-wrap: anywhere;
+}
+
+/* Botón outline compacto estilo shadcn/ui */
+.shadcn-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 6px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  color: var(--texto);
+  font: inherit;
+  font-size: 0.8rem;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: background-color 130ms ease, border-color 130ms ease, color 130ms ease;
+}
+.shadcn-btn-outline:hover {
+  background: var(--superficie-2);
+  border-color: #94a3b8;
+  color: var(--primario);
+}
+.shadcn-btn-danger:hover {
+  background: #fef2f2;
+  border-color: #fca5a5;
+  color: #b91c1c;
+}
+
+/* Modo oscuro para badges y botones */
+:root[data-tema="oscuro"] .shadcn-badge-sev-critica {
+  background: rgba(220, 38, 38, 0.16);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+:root[data-tema="oscuro"] .shadcn-badge-sev-alta {
+  background: rgba(234, 88, 12, 0.18);
+  border-color: rgba(251, 146, 60, 0.38);
+  color: #fdba74;
+}
+:root[data-tema="oscuro"] .shadcn-badge-sev-media {
+  background: rgba(202, 138, 4, 0.18);
+  border-color: rgba(250, 204, 21, 0.35);
+  color: #fde047;
+}
+:root[data-tema="oscuro"] .shadcn-badge-sev-info {
+  background: rgba(37, 99, 235, 0.18);
+  border-color: rgba(96, 165, 250, 0.35);
+  color: #93c5fd;
+}
+:root[data-tema="oscuro"] .shadcn-btn-danger:hover {
+  background: rgba(220, 38, 38, 0.2);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fca5a5;
+}
+
 .reglas-proveedores { margin-top: 28px; }
 .reglas-proveedores h2 { font-size: 1.25rem; }
 .reglas-proveedores-tabla { box-shadow: none; }
-.reglas-proveedores-tabla table { min-width: 700px; }
+
+@media (min-width: 861px) {
+  .reglas-tabla .shadcn-table { table-layout: fixed; width: 100%; }
+  .reglas-tabla .shadcn-table th:nth-child(1) { width: 30%; }
+  .reglas-tabla .shadcn-table th:nth-child(2) { width: 13%; }
+  .reglas-tabla .shadcn-table th:nth-child(3) { width: 11%; }
+  .reglas-tabla .shadcn-table th:nth-child(4) { width: 16%; }
+  .reglas-tabla .shadcn-table th:nth-child(5) { width: 13%; }
+  .reglas-tabla .shadcn-table th:nth-child(6) { width: 17%; }
+}
+@media (max-width: 860px) {
+  .shadcn-table tfoot tr.shadcn-table-footer { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; }
+  .shadcn-table tfoot tr.shadcn-table-footer td { display: block; padding: 0; text-align: left; }
+}
 @media (max-width: 650px) {
   .reglas-filtros { gap: 8px; }
   .reglas-pagina .reglas-buscador { flex-basis: 100%; max-width: none; }
   .reglas-filtros select { flex: 1 1 155px; min-width: 0; }
-  .reglas-nota { align-items: flex-start; }
-  .reglas-nota .icono { margin-top: 2px; }
+  .reglas-alerta-shadcn { align-items: flex-start; }
 }

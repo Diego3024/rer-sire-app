@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ErrorApi } from '../api';
 import { useAvisos } from '../componentes/avisos';
 import { Aviso, Ayuda, Cargando, Insignia, Migas } from '../componentes/ui';
-import { fechaHora, nombreEstado } from '../formato';
+import { fechaHora, nombreEstado, useTitulo } from '../formato';
 import { useSesion } from '../sesion';
 import './liquidacion.css';
 
@@ -54,11 +54,13 @@ export function Liquidacion() {
   const avisar = useAvisos();
   const [datos, setDatos] = useState<Liquidacion | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [empresa, setEmpresa] = useState<{ razonSocial: string } | null>(null);
+  const [empresa, setEmpresa] = useState<{ razonSocial: string; estado: string } | null>(null);
   const [manuales, setManuales] = useState<Record<string, string>>({});
   const [sunat, setSunat] = useState<Record<string, string>>({});
   const [guardando, setGuardando] = useState(false);
   const base = `/empresas/${id}/periodos/${periodo}`;
+
+  useTitulo(`Liquidación · ${nombrePeriodo(periodo)}`);
 
   const tomar = (l: Liquidacion) => {
     setDatos(l);
@@ -78,10 +80,20 @@ export function Liquidacion() {
 
   useEffect(() => { void cargar(); }, [cargar]);
   useEffect(() => {
-    api<{ razonSocial: string }>('GET', `/empresas/${id}`).then(setEmpresa).catch(() => setEmpresa(null));
+    api<{ razonSocial: string; estado: string }>('GET', `/empresas/${id}`).then(setEmpresa).catch(() => setEmpresa(null));
   }, [id]);
 
-  const puedeEditar = !!datos?.editable && puede('calculo.comparar') && (datos.estado !== 'EN_REVISION_HUMANA' || puede('periodo.validar'));
+  const empresaActiva = empresa ? empresa.estado === 'ACTIVO' : true;
+  const puedeEditar = empresaActiva && !!datos?.editable && puede('calculo.comparar') && (datos.estado !== 'EN_REVISION_HUMANA' || puede('periodo.validar'));
+  const motivoSoloLectura = !datos || puedeEditar
+    ? null
+    : !empresaActiva
+      ? 'La empresa está dada de baja: la liquidación es de solo lectura.'
+      : !puede('calculo.comparar')
+        ? 'Tu rol es de solo lectura: puedes consultar la liquidación pero no modificarla.'
+        : datos.editable
+          ? 'El mes está en revisión: solo el contador puede cambiar la liquidación.'
+          : 'El mes ya está validado o declarado: la liquidación es de solo lectura.';
 
   const guardar = async () => {
     setGuardando(true);
@@ -127,7 +139,12 @@ export function Liquidacion() {
         </div>
       </div>
 
-      {error && <Aviso tipo="error">{error}</Aviso>}
+      {error && (
+        <Aviso tipo="error">
+          {error}{' '}
+          <Link to={`/empresas/${id}`}>Ir a la ficha de la empresa</Link>
+        </Aviso>
+      )}
       {!datos && !error && <Cargando />}
       {datos && (
         <>
@@ -155,9 +172,13 @@ export function Liquidacion() {
           </div>
 
           {datos.alertas.map((a) => <Aviso key={a} tipo="atencion">{a}</Aviso>)}
-          {!puedeEditar && (
-            <Aviso>{datos.editable ? 'El mes está en revisión: solo el contador puede cambiar la liquidación.' : 'El mes ya está validado o declarado: la liquidación es de solo lectura.'}</Aviso>
+          {datos.conteo.comprasPorRevisar === 0 && datos.conteo.ventasPorRevisar === 0 && (datos.conteo.compras + datos.conteo.ventas) > 0 && datos.editable && datos.estado !== 'EN_REVISION_HUMANA' && (
+            <Aviso tipo="info">
+              Todos los comprobantes del mes ya están decididos. Compara con SUNAT y vuelve a la{' '}
+              <Link to={`/empresas/${id}`}>ficha de la empresa</Link> para enviar a revisión.
+            </Aviso>
           )}
+          {motivoSoloLectura && <Aviso>{motivoSoloLectura}</Aviso>}
 
           <section className="tarjeta">
             <h2>Datos que no vienen de SIRE</h2>
@@ -183,15 +204,15 @@ export function Liquidacion() {
                     <tr className="liquidacion-grupo"><td colSpan={5}>{g}</td></tr>
                     {datos.casillas.filter((c) => c.grupo === g).map((c) => (
                       <tr key={c.codigo} className={c.critica ? 'liquidacion-fila-critica' : ''}>
-                        <td className="mono">{c.codigo}</td>
-                        <td>{c.nombre}</td>
-                        <td className="num">{soles(c.valor)}</td>
-                        <td className="num">
+                        <td className="mono" data-etiqueta="Casilla">{c.codigo}</td>
+                        <td data-principal="true">{c.nombre}</td>
+                        <td className="num" data-etiqueta="Calculado (S/)">{soles(c.valor)}</td>
+                        <td className="num" data-etiqueta="SUNAT (S/)">
                           <input type="number" step="1" inputMode="numeric" aria-label={`Casilla ${c.codigo} según SUNAT`} className="liquidacion-sunat"
                             value={sunat[c.codigo] ?? ''} disabled={!puedeEditar} onChange={(e) => setSunat((s) => ({ ...s, [c.codigo]: e.target.value }))} />
                         </td>
-                        <td className="num">
-                          {c.diferencia === null ? '' : c.critica
+                        <td className="num" data-etiqueta="Diferencia">
+                          {c.diferencia === null ? '—' : c.critica
                             ? <span className="texto-alerta">{soles(c.diferencia)} · crítica</span>
                             : c.diferencia === 0 ? <span className="ok">Cuadra</span> : <span>{soles(c.diferencia)} · redondeo</span>}
                         </td>

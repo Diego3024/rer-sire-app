@@ -12,7 +12,18 @@ export function configurar(app: NestExpressApplication): INestApplication {
   // Detrás del proxy de Render la IP real llega en X-Forwarded-For (CONFIAR_PROXY=1).
   app.set('trust proxy', process.env.CONFIAR_PROXY === '1' ? 1 : 'loopback');
   app.disable('x-powered-by');
-  app.use(helmet({ hsts: { maxAge: 31_536_000, includeSubDomains: true } }));
+  const esHttpLocal = process.env.COOKIE_SEGURA === 'false';
+  app.use(
+    helmet(
+      esHttpLocal
+        ? {
+            hsts: false,
+            crossOriginOpenerPolicy: false,
+            contentSecurityPolicy: { directives: { upgradeInsecureRequests: null } },
+          }
+        : { hsts: { maxAge: 31_536_000, includeSubDomains: true } },
+    ),
+  );
   app.use(cookieParser());
   app.useBodyParser('json', { limit: '100kb' });
   app.setGlobalPrefix('api');

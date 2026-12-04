@@ -3,7 +3,9 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api';
 import { CampoClave, EnviarAcceso, MarcoAcceso } from '../componentes/Acceso';
+import { Icono } from '../componentes/iconos';
 import { Aviso, Campo, useEnvio } from '../componentes/ui';
+import { useTitulo } from '../formato';
 import { useSesion, type Cuenta } from '../sesion';
 
 type Respuesta =
@@ -14,6 +16,8 @@ export function Ingreso() {
   const { iniciar, aviso } = useSesion();
   const [paso, setPaso] = useState<Respuesta | null>(null);
   const { enviando, error, enviar, limpiar } = useEnvio();
+
+  useTitulo('Iniciar sesión');
 
   function avanzar(r: Respuesta | undefined) {
     if (!r) return;
@@ -36,10 +40,15 @@ export function Ingreso() {
       {paso?.paso === 'SEGUNDO_FACTOR' && (
         <PasoCodigo enviando={enviando} onEnviar={(codigo) => enviar(() => api<Respuesta>('POST', '/sesiones/segundo-factor', { tokenParcial: paso.tokenParcial, codigo })).then(avanzar)} />
       )}
-      {paso && <button type="button" className="enlace" disabled={enviando} onClick={() => {
-        limpiar();
-        setPaso(null);
-      }}>Volver al inicio</button>}
+      {paso && (
+        <button type="button" className="acceso-volver" disabled={enviando} onClick={() => {
+          limpiar();
+          setPaso(null);
+        }}>
+          <Icono nombre="flechaIzquierda" tamano={16} />
+          <span>Volver al inicio</span>
+        </button>
+      )}
     </MarcoAcceso>
   );
 }
@@ -59,7 +68,7 @@ function PasoCredenciales({ enviando, onEditar, onEnviar }: {
       }
     }}>
       <h1>Iniciar sesión</h1>
-      <p className="acceso-subtitulo">Accede al portal de Estudio Contable ABC.</p>
+      <p className="acceso-subtitulo">Accede al portal de Vértice Contable.</p>
       <Campo etiqueta="Correo electrónico">
         <input name="correo" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
           placeholder="nombre@empresa.com" value={correo} required onChange={(e) => {
@@ -67,12 +76,13 @@ function PasoCredenciales({ enviando, onEditar, onEnviar }: {
             onEditar();
           }} />
       </Campo>
-      <CampoClave name="contrasena" etiqueta="Contraseña" autoComplete="current-password"
+      <CampoClave name="contrasena" etiqueta="Contraseña"
+        accionEtiqueta={<Link className="acceso-olvide" to="/recuperar">¿Olvidaste tu contraseña?</Link>}
+        autoComplete="current-password"
         placeholder="Ingresa tu contraseña" value={clave} required onChange={(e) => {
           setClave(e.target.value);
           onEditar();
         }} />
-      <div className="acceso-recuperar"><Link className="enlace" to="/recuperar">¿Olvidaste tu contraseña?</Link></div>
       <EnviarAcceso enviando={enviando} texto="Iniciar sesión" pendiente="Verificando…" />
     </form>
   );

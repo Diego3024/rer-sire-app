@@ -1,0 +1,190 @@
+/* Mi cuenta · Layout vertical centrado estilo shadcn/ui Settings */
+
+.cuenta-pagina {
+  max-width: 780px;
+  margin: 0 auto;
+  color: var(--texto);
+}
+.cuenta-encabezado {
+  margin: 2px 0 18px;
+}
+.cuenta-encabezado h1 {
+  margin: 0;
+  font-size: clamp(1.8rem, 2.6vw, 2.25rem);
+  letter-spacing: -0.03em;
+}
+.cuenta-encabezado .texto-suave {
+  margin: 4px 0 0;
+  font-size: 0.96rem;
+}
+
+.cuenta-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+/* Tarjeta base estilo shadcn/ui */
+.cuenta-card {
+  border-radius: 10px;
+  border: 1px solid var(--borde);
+  background: var(--superficie);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+.cuenta-card-cabecera {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--borde);
+}
+.cuenta-card-cabecera h2 {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.cuenta-card-cabecera p {
+  margin: 3px 0 0;
+  font-size: 0.85rem;
+  color: var(--suave);
+}
+.cuenta-card-cuerpo {
+  padding: 18px 20px;
+}
+.cuenta-card-pie {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 20px;
+  border-top: 1px solid var(--borde);
+  background: var(--superficie-2);
+}
+.cuenta-card-pie small {
+  color: var(--suave);
+  font-size: 0.8rem;
+}
+
+/* Tarjeta de perfil superior */
+.cuenta-perfil {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 18px 20px;
+}
+.cuenta-perfil-izq {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+.cuenta-perfil-nombre {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 650;
+  color: var(--texto);
+}
+.cuenta-perfil-correo {
+  font-size: 0.85rem;
+  color: var(--suave);
+  overflow-wrap: anywhere;
+  margin-top: 2px;
+}
+.cuenta-perfil-roles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+/* Badges */
+.cta-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.cta-rol { border-radius: 6px; }
+.cta-rol-ADMINISTRADOR { background: #eef2ff; border-color: #c7d2fe; color: #3730a3; }
+.cta-rol-CONTADOR { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.cta-rol-PRACTICANTE { background: #ecfdf3; border-color: #a6f4c5; color: #067647; }
+.cta-2fa-ok { background: #ecfdf3; border-color: #abefc6; color: #067647; }
+.cta-2fa-pend { background: #fffbeb; border-color: #fde68a; color: #b45309; }
+
+/* Bloque 2FA */
+.cuenta-2fa-fila {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+.cuenta-2fa-info {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex: 1 1 320px;
+}
+.cuenta-2fa-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+.cuenta-2fa-ico-ok {
+  background: #ecfdf3;
+  border: 1px solid #abefc6;
+  color: #16a34a;
+}
+.cuenta-2fa-ico-pend {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #d97706;
+}
+.cuenta-2fa-info strong {
+  display: block;
+  font-size: 0.92rem;
+  color: var(--texto);
+}
+.cuenta-2fa-info p {
+  margin: 3px 0 0;
+  font-size: 0.84rem;
+  color: var(--suave);
+  line-height: 1.4;
+}
+
+.cuenta-form-campos {
+  display: grid;
+  gap: 4px;
+  max-width: 520px;
+}
+
+/* Modo oscuro */
+:root[data-tema="oscuro"] .cta-rol-ADMINISTRADOR { background: rgba(99, 102, 241, 0.18); border-color: rgba(129, 140, 248, 0.38); color: #c7d2fe; }
+:root[data-tema="oscuro"] .cta-rol-CONTADOR { background: rgba(59, 130, 246, 0.18); border-color: rgba(96, 165, 250, 0.38); color: #bfdbfe; }
+:root[data-tema="oscuro"] .cta-rol-PRACTICANTE { background: rgba(16, 185, 129, 0.18); border-color: rgba(52, 211, 153, 0.38); color: #a7f3d0; }
+:root[data-tema="oscuro"] .cta-2fa-ok,
+:root[data-tema="oscuro"] .cuenta-2fa-ico-ok { background: rgba(22, 163, 74, 0.16); border-color: rgba(74, 222, 128, 0.35); color: #86efac; }
+:root[data-tema="oscuro"] .cta-2fa-pend,
+:root[data-tema="oscuro"] .cuenta-2fa-ico-pend { background: rgba(217, 119, 6, 0.18); border-color: rgba(251, 191, 36, 0.35); color: #fde68a; }
+
+@media (max-width: 650px) {
+  .cuenta-perfil,
+  .cuenta-card-cabecera,
+  .cuenta-card-cuerpo,
+  .cuenta-card-pie { padding-inline: 14px; }
+}

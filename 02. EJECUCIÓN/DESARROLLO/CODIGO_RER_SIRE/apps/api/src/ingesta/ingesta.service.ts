@@ -265,16 +265,25 @@ export class IngestaService {
    * Lista con la vista resumida (la de SISCONT): las columnas de SIRE tal como vienen y una fila de totales
    * en soles de todo el filtro, no solo de la página. «Todos» no suma los excluidos.
    */
-  comprobantes(ctx: Contexto, clienteId: string, anioMes: string, f: { registro: Registro; estado?: string; alerta?: string; buscar?: string; pagina: number; porPagina: number }) {
+  comprobantes(ctx: Contexto, clienteId: string, anioMes: string, f: { registro: Registro; estado?: string; alerta?: string; buscar?: string; orden?: 'fecha' | 'total_desc' | 'total_asc' | 'tercero'; pagina: number; porPagina: number }) {
     return this.db.transaccion(ctx, async (db) => {
       const base = `c.cliente_id = $1 AND p.anio_mes = $2 AND c.registro = $3`;
+      const sinAcentos = (expr: string) => `translate(lower(${expr}), 'áéíóúäëïöüàèìòùâêîôû', 'aeiouaeiouaeiouaeiou')`;
       // $4 estado, $5 alerta (TODAS, una severidad o el código de una regla), $6 texto a buscar.
       const filtros = `${base}
             AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM alerta a JOIN regla r ON r.id = a.regla_id
                   WHERE a.comprobante_id = c.id AND ($5 = 'TODAS' AND r.severidad <> 'INFO' OR r.codigo = $5 OR r.severidad = $5)))
-            AND ($6::text IS NULL OR (c.serie || '-' || c.numero) ILIKE '%' || $6 || '%' OR c.ruc_contraparte ILIKE '%' || $6 || '%'
-                 OR c.razon_social_contraparte ILIKE '%' || $6 || '%')`;
-      const params = [clienteId, anioMes, f.registro, f.estado ?? null, f.alerta ?? null, f.buscar?.trim() || null];
+            AND ($6::text IS NULL OR ${sinAcentos("c.serie || '-' || c.numero")} LIKE '%' || ${sinAcentos('$6')} || '%'
+                 OR coalesce(c.ruc_contraparte, '') ILIKE '%' || $6 || '%'
+                 OR ${sinAcentos("coalesce(c.razon_social_contraparte, '')")} LIKE '%' || ${sinAcentos('$6')} || '%')`;
+      const params = [clienteId, anioMes, f.registro, f.estado ?? null, f.alerta ?? null, f.buscar?.replace(/\s+/g, ' ').trim() || null];
+      const ordenSql = f.orden === 'total_desc'
+        ? 'c.total DESC, c.fecha_emision DESC, c.serie, c.numero'
+        : f.orden === 'total_asc'
+          ? 'c.total ASC, c.fecha_emision ASC, c.serie, c.numero'
+          : f.orden === 'tercero'
+            ? "coalesce(c.razon_social_contraparte, '') ASC, c.fecha_emision, c.serie, c.numero"
+            : 'c.fecha_emision, c.serie, c.numero';
       const resumen = await db.query(
         `SELECT c.estado_revision AS estado, count(*)::int AS cantidad, sum(c.base_gravada)::float AS base,
                 sum(c.igv)::float AS igv, sum(c.no_gravado)::float AS "noGravado", sum(c.total)::float AS total
@@ -306,7 +315,7 @@ export class IngestaService {
            JOIN lote_ingesta l ON l.id = c.lote_id
            LEFT JOIN tipo_comprobante t ON t.codigo = c.tipo_comprobante
           WHERE ${filtros} AND ($4::text IS NULL OR c.estado_revision = $4)
-          ORDER BY c.fecha_emision, c.serie, c.numero
+          ORDER BY ${ordenSql}
           LIMIT $7 OFFSET $8`,
         [...params, f.porPagina, (f.pagina - 1) * f.porPagina],
       );
