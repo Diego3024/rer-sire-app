@@ -45,6 +45,9 @@ function Rutas() {
     <Routes>
       <Route element={<Marco />}>
         <Route path="/" element={<Navigate to="/empresas" replace />} />
+        <Route path="/ingreso" element={<Navigate to="/empresas" replace />} />
+        <Route path="/recuperar" element={<Navigate to="/empresas" replace />} />
+        <Route path="/restablecer" element={<Navigate to="/empresas" replace />} />
         <Route path="/empresas" element={<Empresas />} />
         <Route path="/empresas/:id" element={<Empresa />} />
         <Route path="/empresas/:id/comprobantes/:registro" element={<ListaComprobantes />} />
