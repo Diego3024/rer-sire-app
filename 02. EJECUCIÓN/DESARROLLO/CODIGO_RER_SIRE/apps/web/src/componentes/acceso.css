@@ -46,7 +46,16 @@
   font-size: clamp(1rem, 1.9vw, 2rem);
   line-height: 1.25;
 }
-.acceso-marca .acceso-logo {
+.acceso-marca .acceso-logo-img {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  flex-shrink: 0;
+  object-fit: cover;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+
+.acceso-logo {
   display: grid;
   flex: none;
   place-items: center;

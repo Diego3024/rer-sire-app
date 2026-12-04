@@ -6,10 +6,10 @@ export function MarcoAcceso({ children }: { children: ReactNode }) {
   return (
     <main className="acceso">
       <header className="acceso-marca">
-        <span className="acceso-logo" aria-hidden="true">RER</span>
+        <img className="acceso-logo-img" src="/logo-vertice.png" alt="Vértice Contable" width={52} height={52} />
         <div>
-          <strong>RER Control</strong>
-          <span>Estudio Contable ABC</span>
+          <strong>Vértice Contable</strong>
+          <span>Estudio Contable &amp; Tributario · RER Control</span>
         </div>
       </header>
       <div className="acceso-panel">

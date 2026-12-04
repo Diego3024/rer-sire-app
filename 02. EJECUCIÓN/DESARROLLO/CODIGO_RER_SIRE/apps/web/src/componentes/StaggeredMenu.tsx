@@ -94,10 +94,10 @@ export function StaggeredMenu({
       >
         <div className="sm-cabecera">
           <div className="sm-marca">
-            <span className="marca-logo">RER</span>
+            <img className="sm-logo-img" src="/logo-vertice.png" alt="Vértice Contable" width={36} height={36} />
             <div>
-              <strong>RER Control</strong>
-              <small>Estudio Contable ABC</small>
+              <strong>Vértice Contable</strong>
+              <small>RER Control · Estudio Contable</small>
             </div>
           </div>
           <button

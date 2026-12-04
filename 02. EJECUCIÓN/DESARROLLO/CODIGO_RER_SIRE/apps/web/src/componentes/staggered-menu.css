@@ -129,6 +129,15 @@
   gap: 10px;
 }
 
+.sm-logo-img {
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  flex-shrink: 0;
+  object-fit: cover;
+  box-shadow: 0 1px 3px rgba(6, 39, 80, 0.22);
+}
+
 .sm-marca strong {
   display: block;
   font-size: 0.96rem;

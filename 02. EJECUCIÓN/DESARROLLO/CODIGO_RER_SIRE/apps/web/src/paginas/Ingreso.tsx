@@ -68,7 +68,7 @@ function PasoCredenciales({ enviando, onEditar, onEnviar }: {
       }
     }}>
       <h1>Iniciar sesión</h1>
-      <p className="acceso-subtitulo">Accede al portal de Estudio Contable ABC.</p>
+      <p className="acceso-subtitulo">Accede al portal de Vértice Contable.</p>
       <Campo etiqueta="Correo electrónico">
         <input name="correo" type="email" autoComplete="username" autoCapitalize="none" spellCheck={false}
           placeholder="nombre@empresa.com" value={correo} required onChange={(e) => {

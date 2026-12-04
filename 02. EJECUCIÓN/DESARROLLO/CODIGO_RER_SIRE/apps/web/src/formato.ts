@@ -63,7 +63,7 @@ export function normalizarTexto(texto: string | null | undefined): string {
 /** Actualiza el título del documento por vista (H-22). */
 export function useTitulo(vista: string) {
   useEffect(() => {
-    document.title = vista ? `${vista} · RER Control` : 'RER Control · Estudio Contable ABC';
+    document.title = vista ? `${vista} · Vértice Contable` : 'RER Control · Vértice Contable';
   }, [vista]);
 }
 
