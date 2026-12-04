@@ -313,7 +313,7 @@ export function ComprobantesDelMes({
       )}
       {resumen && resumen.COMPRA.estados.length + resumen.VENTA.estados.length > 0 && (
         <div className="botones" style={{ marginTop: 14 }}>
-          <Link className="boton boton-secundario" to={`/empresas/${clienteId}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Ver liquidación del FV 621</Link>
+          <Link className="boton boton-secundario" to={`/empresas/${clienteId}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Ver declaración mensual (FV 621)</Link>
         </div>
       )}
       {importar && <ImportarArchivo base={base} registro={importar} onCerrar={() => setImportar(null)} onPrevia={(l) => { setImportar(null); setPrevia(l); }} />}
@@ -545,6 +545,7 @@ export function ListaComprobantes({ modoTablaTributaria = false }: { modoTablaTr
   const [error, setError] = useState<string | null>(null);
   const [empresa, setEmpresa] = useState<{ razonSocial: string; estado: string } | null>(null);
   const [estadoMes, setEstadoMes] = useState<string | undefined>(undefined);
+  const [compararAbierto, setCompararAbierto] = useState(false);
   const [detalle, setDetalle] = useState<string | null>(null);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
@@ -770,7 +771,12 @@ export function ListaComprobantes({ modoTablaTributaria = false }: { modoTablaTr
               {exportando ? 'Preparando Excel…' : `Exportar a Excel${estado ? ` (${nombreEstado(estado).toLowerCase()})` : ''}`}
             </button>
           )}
-          <Link className="boton btn-liquidacion" to={`/empresas/${id}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Liquidación</Link>
+          {puede('datos.obtener') && (
+            <button type="button" className="boton boton-secundario" onClick={() => setCompararAbierto(true)}>
+              <Icono nombre="check" tamano={16} /> Comparar con SUNAT
+            </button>
+          )}
+          <Link className="boton btn-liquidacion" to={`/empresas/${id}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Declaración mensual (FV 621)</Link>
           {editable && (
             <button type="button" className="boton btn-reglas" disabled={trabajando} onClick={async () => {
               try {
@@ -1102,7 +1108,149 @@ export function ListaComprobantes({ modoTablaTributaria = false }: { modoTablaTr
             await cargar();
           }} />
       )}
+      {compararAbierto && (
+        <ModalCompararSunat base={base} registro={registro} periodo={periodo} onCerrar={() => setCompararAbierto(false)} />
+      )}
     </div>
+  );
+}
+
+interface ResultadoComparacion {
+  estado: 'EN_PROCESO' | 'FALLIDO' | 'LISTO';
+  mensaje?: string;
+  cuadra?: boolean;
+  iguales?: number;
+  totalEnSunat?: number;
+  totalEnSistema?: number;
+  totales?: { sistema: number; sunat: number; diferencia: number };
+  soloEnSunat?: Array<{ documento: string; ruc: string | null; razonSocial: string | null; fecha: string; total: number; moneda: string }>;
+  soloEnSistema?: Array<{ documento: string; ruc: string | null; razonSocial: string | null; fecha: string; total: number; estadoRevision: string }>;
+  conDiferencia?: Array<{ documento: string; ruc: string | null; razonSocial: string | null; totalSistema: number; totalSunat: number; diferencia: number }>;
+  excluidosEnSistema?: Array<{ documento: string; ruc: string | null; razonSocial: string | null; total: number; motivo: string | null }>;
+}
+
+function ModalCompararSunat({ base, registro, periodo, onCerrar }: { base: string; registro: Registro; periodo: string; onCerrar: () => void }) {
+  const [res, setRes] = useState<ResultadoComparacion>({ estado: 'EN_PROCESO', mensaje: 'Conectando con SUNAT SIRE…' });
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let activo = true;
+    let timer: number | undefined;
+    (async () => {
+      try {
+        const { loteId } = await api<{ loteId: string }>('POST', `${base}/descargas-sire`, { registro, soloComparar: true });
+        const consultar = async () => {
+          if (!activo) return;
+          try {
+            const r = await api<ResultadoComparacion>('GET', `${base}/importaciones/${loteId}/comparacion`);
+            if (!activo) return;
+            setRes(r);
+            if (r.estado === 'EN_PROCESO') {
+              timer = window.setTimeout(() => void consultar(), 1500);
+            }
+          } catch (e) {
+            if (activo) setError((e as Error).message);
+          }
+        };
+        await consultar();
+      } catch (e) {
+        if (activo) setError((e as Error).message);
+      }
+    })();
+    return () => {
+      activo = false;
+      if (timer) window.clearTimeout(timer);
+    };
+  }, [base, registro]);
+
+  const fmt = (n: number) => n.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+  return (
+    <Modal titulo={`Comparar ${registro === 'COMPRA' ? 'compras' : 'ventas'} con SUNAT · ${nombrePeriodo(periodo)}`} onCerrar={onCerrar}>
+      {error && <Aviso tipo="error">{error}</Aviso>}
+      {!error && res.estado === 'EN_PROCESO' && (
+        <div style={{ padding: '12px 0' }}>
+          <Cargando texto={res.mensaje || 'Consultando propuesta en SUNAT…'} />
+          <p className="texto-suave" style={{ marginTop: 8 }}>Esta comparación es de solo lectura: no modifica ni borra ningún comprobante.</p>
+        </div>
+      )}
+      {!error && res.estado === 'FALLIDO' && (
+        <Aviso tipo="error">{res.mensaje || 'No se pudo obtener la propuesta desde SUNAT.'}</Aviso>
+      )}
+      {!error && res.estado === 'LISTO' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+          {res.cuadra ? (
+            <Aviso tipo="exito" titulo="Cuadra al 100 % con SUNAT">
+              Los {res.iguales} comprobantes activos coinciden exactamente con la propuesta de SUNAT
+              {res.excluidosEnSistema && res.excluidosEnSistema.length > 0 ? ` (${res.excluidosEnSistema.length} excluidos manualmente en nuestro sistema).` : '.'}
+            </Aviso>
+          ) : (
+            <Aviso tipo="atencion" titulo="Se encontraron diferencias frente a SUNAT">
+              Revisa los comprobantes detallados abajo para prevenir errores en la declaración.
+            </Aviso>
+          )}
+          {res.totales && (
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8 }}>
+              <div className="tarjeta" style={{ padding: 10 }}>
+                <span className="texto-suave">Nuestro sistema ({res.totalEnSistema})</span>
+                <strong>S/ {fmt(res.totales.sistema)}</strong>
+              </div>
+              <div className="tarjeta" style={{ padding: 10 }}>
+                <span className="texto-suave">SUNAT SIRE ({res.totalEnSunat})</span>
+                <strong>S/ {fmt(res.totales.sunat)}</strong>
+              </div>
+              <div className="tarjeta" style={{ padding: 10 }}>
+                <span className="texto-suave">Diferencia</span>
+                <strong>S/ {fmt(res.totales.diferencia)}</strong>
+              </div>
+            </div>
+          )}
+          {res.soloEnSunat && res.soloEnSunat.length > 0 && (
+            <div>
+              <strong>En SUNAT pero no en nuestro sistema ({res.soloEnSunat.length})</strong>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: 160, overflowY: 'auto' }}>
+                {res.soloEnSunat.map((x, i) => (
+                  <li key={i}><code>{x.documento}</code> · {x.razonSocial || x.ruc || 'Sin nombre'} ({x.fecha}) · S/ {fmt(x.total)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {res.soloEnSistema && res.soloEnSistema.length > 0 && (
+            <div>
+              <strong>En nuestro sistema pero no en SUNAT ({res.soloEnSistema.length})</strong>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: 160, overflowY: 'auto' }}>
+                {res.soloEnSistema.map((x, i) => (
+                  <li key={i}><code>{x.documento}</code> · {x.razonSocial || x.ruc || 'Sin nombre'} ({x.fecha}) · S/ {fmt(x.total)}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {res.conDiferencia && res.conDiferencia.length > 0 && (
+            <div>
+              <strong>Con diferencia de importe ({res.conDiferencia.length})</strong>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: 160, overflowY: 'auto' }}>
+                {res.conDiferencia.map((x, i) => (
+                  <li key={i}><code>{x.documento}</code> · Sistema S/ {fmt(x.totalSistema)} vs SUNAT S/ {fmt(x.totalSunat)} (dif. S/ {fmt(x.diferencia)})</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {res.excluidosEnSistema && res.excluidosEnSistema.length > 0 && (
+            <div>
+              <strong>Excluidos manualmente en nuestro sistema ({res.excluidosEnSistema.length})</strong>
+              <ul style={{ margin: '6px 0 0', paddingLeft: 18, maxHeight: 140, overflowY: 'auto' }}>
+                {res.excluidosEnSistema.map((x, i) => (
+                  <li key={i}><code>{x.documento}</code> · S/ {fmt(x.total)} · Motivo: {x.motivo || 'Sin motivo'}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+      <div className="acciones-modal" style={{ marginTop: 14 }}>
+        <button type="button" className="boton" onClick={onCerrar}>Cerrar</button>
+      </div>
+    </Modal>
   );
 }
 

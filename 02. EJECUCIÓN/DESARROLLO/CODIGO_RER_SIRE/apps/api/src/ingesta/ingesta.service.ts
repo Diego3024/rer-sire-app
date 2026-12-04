@@ -94,9 +94,9 @@ export class IngestaService {
   }
 
   // A12: la descarga por API la hace el worker; aquí solo se crea el lote y se encola.
-  async solicitarDescarga(ctx: Contexto, clienteId: string, anioMes: string, registro: Registro, actor: UsuarioActual, origen: OrigenPeticion) {
+  async solicitarDescarga(ctx: Contexto, clienteId: string, anioMes: string, registro: Registro, actor: UsuarioActual, origen: OrigenPeticion, soloComparar = false) {
     const loteId = await this.db.transaccion(ctx, async (db) => {
-      const periodo = await this.periodoEditable(db, clienteId, anioMes);
+      const periodo = soloComparar ? await this.periodoExistente(db, clienteId, anioMes) : await this.periodoEditable(db, clienteId, anioMes);
       const credencial = await db.query('SELECT 1 FROM credencial_sire WHERE cliente_id = $1', [clienteId]);
       if (!credencial.rowCount) {
         throw new ConflictException({ mensaje: 'La empresa no tiene credenciales SIRE. Pide al contador que las registre, o importa el archivo .txt del registro.' });
@@ -496,6 +496,109 @@ export class IngestaService {
       avisos: errores.filter((e) => e.aviso).map(({ fila, mensaje }) => ({ fila, mensaje })),
       archivoRepetido: l.estado === 'PREVIA' ? l.repetido : null, totales, cambios,
     };
+  }
+
+  /** Compara la propuesta recién descargada de SUNAT contra los comprobantes actuales del mes, sin modificar nada. */
+  async compararLote(ctx: Contexto, clienteId: string, anioMes: string, loteId: string, actor: UsuarioActual, origen: OrigenPeticion) {
+    return this.db.transaccion(ctx, async (db) => {
+      const lote = await this.loteDelMes(db, clienteId, anioMes, loteId);
+      if (lote.estado === 'EN_PROCESO' || lote.estado === 'FALLIDO') {
+        return { estado: lote.estado, mensaje: lote.mensaje };
+      }
+      if (lote.estado !== 'DESCARGADO') {
+        return { estado: 'FALLIDO', mensaje: 'La comparación temporal ya venció. Vuelve a pulsar «Comparar con SUNAT».' };
+      }
+      const { rows: arch } = await db.query<{ contenido_cifrado: Buffer }>('SELECT contenido_cifrado FROM lote_archivo WHERE lote_id = $1', [loteId]);
+      const contenido = this.cifrado.descifrarBytes(arch[0].contenido_cifrado);
+      let lectura: LecturaSire;
+      let periodo: Periodo;
+      try {
+        periodo = await this.periodoExistente(db, clienteId, anioMes);
+        const texto = textoDelArchivo(lote.nombre_archivo ?? 'sire.zip', contenido);
+        lectura = (await this.leer(db, periodo, clienteId, anioMes, lote.registro, texto, contenido, actor, origen, lote.nombre_archivo)).lectura;
+      } catch (e) {
+        const mensaje = (e as { response?: { mensaje?: string } }).response?.mensaje ?? (e as Error).message;
+        await db.query(`UPDATE lote_ingesta SET estado = 'FALLIDO', mensaje = $2 WHERE id = $1`, [loteId, mensaje]);
+        return { estado: 'FALLIDO', mensaje };
+      }
+      const { rows: locales } = await db.query<{
+        car: string; serie: string; numero: string; ruc: string | null; razonSocial: string | null; fecha: string;
+        baseGravada: number; igv: number; total: number; moneda: string; estadoRevision: string; motivoExclusion: string | null;
+      }>(
+        `SELECT car, serie, numero, ruc_contraparte AS ruc, razon_social_contraparte AS "razonSocial",
+                to_char(fecha_emision, 'DD/MM/YYYY') AS fecha, base_gravada::float AS "baseGravada", igv::float AS igv,
+                total::float AS total, moneda, estado_revision AS "estadoRevision", motivo_exclusion AS "motivoExclusion"
+           FROM comprobante WHERE cliente_id = $1 AND periodo_id = $2 AND registro = $3`,
+        [clienteId, periodo.id, lote.registro],
+      );
+      const mapaLocal = new Map(locales.map((c) => [c.car, c]));
+      const mapaSunat = new Map(lectura.filas.map((f) => [f.car, f]));
+      const red = (n: number) => Math.round(n * 100) / 100;
+
+      const soloEnSunat: Array<{ documento: string; ruc: string | null; razonSocial: string | null; fecha: string; total: number; moneda: string }> = [];
+      const conDiferencia: Array<{ documento: string; ruc: string | null; razonSocial: string | null; totalSistema: number; totalSunat: number; diferencia: number }> = [];
+      const excluidosEnSistema: Array<{ documento: string; ruc: string | null; razonSocial: string | null; total: number; motivo: string | null }> = [];
+      let iguales = 0;
+
+      for (const f of lectura.filas) {
+        const doc = `${f.serie}-${f.numero}`;
+        const totSunat = red(f.total / 100);
+        const loc = mapaLocal.get(f.car);
+        if (!loc) {
+          soloEnSunat.push({ documento: doc, ruc: f.nroDocContraparte, razonSocial: f.razonSocialContraparte, fecha: f.fechaEmision, total: totSunat, moneda: f.moneda });
+          continue;
+        }
+        if (loc.estadoRevision === 'EXCLUIDA') {
+          excluidosEnSistema.push({ documento: doc, ruc: loc.ruc, razonSocial: loc.razonSocial, total: totSunat, motivo: loc.motivoExclusion });
+          continue;
+        }
+        const difTotal = red(loc.total - totSunat);
+        const difIgv = red(loc.igv - red(f.igv / 100));
+        const difBase = red(loc.baseGravada - red(f.baseGravada / 100));
+        if (Math.abs(difTotal) > 0.02 || Math.abs(difIgv) > 0.02 || Math.abs(difBase) > 0.02) {
+          conDiferencia.push({ documento: doc, ruc: loc.ruc, razonSocial: loc.razonSocial, totalSistema: red(loc.total), totalSunat: totSunat, diferencia: difTotal });
+        } else {
+          iguales++;
+        }
+      }
+
+      const soloEnSistema = locales
+        .filter((c) => c.estadoRevision !== 'EXCLUIDA' && !mapaSunat.has(c.car))
+        .map((c) => ({ documento: `${c.serie}-${c.numero}`, ruc: c.ruc, razonSocial: c.razonSocial, fecha: c.fecha, total: red(c.total), estadoRevision: c.estadoRevision }));
+
+      const totalSistema = red(locales.filter((c) => c.estadoRevision !== 'EXCLUIDA').reduce((s, c) => s + c.total, 0));
+      const totalSunat = red(lectura.filas.reduce((s, f) => s + f.total / 100, 0));
+      const cuadra = soloEnSunat.length === 0 && soloEnSistema.length === 0 && conDiferencia.length === 0;
+
+      // Descartar lote temporal: esta operación es de solo lectura y no altera comprobantes.
+      await db.query(`UPDATE lote_ingesta SET estado = 'DESCARTADO', filas = NULL WHERE id = $1`, [loteId]);
+      await db.query('DELETE FROM lote_archivo WHERE lote_id = $1', [loteId]);
+
+      return {
+        estado: 'LISTO',
+        cuadra,
+        iguales,
+        totalEnSunat: lectura.filas.length,
+        totalEnSistema: locales.filter((c) => c.estadoRevision !== 'EXCLUIDA').length,
+        totales: { sistema: totalSistema, sunat: totalSunat, diferencia: red(totalSistema - totalSunat) },
+        soloEnSunat,
+        soloEnSistema,
+        conDiferencia,
+        excluidosEnSistema,
+      };
+    });
+  }
+
+  private async periodoExistente(db: PoolClient, clienteId: string, anioMes: string): Promise<Periodo> {
+    const { rows } = await db.query<Periodo>(
+      `SELECT p.id, p.estado, c.ruc, c.estado AS cliente_estado
+         FROM periodo p JOIN cliente c ON c.id = p.cliente_id WHERE p.cliente_id = $1 AND p.anio_mes = $2`,
+      [clienteId, anioMes],
+    );
+    const p = rows[0];
+    if (!p) throw new NotFoundException({ mensaje: `${nombrePeriodo(anioMes)} no está abierto para esta empresa.` });
+    if (p.cliente_estado !== 'ACTIVO') throw new ConflictException({ mensaje: 'La empresa está dada de baja.' });
+    return p;
   }
 
   private async periodoEditable(db: PoolClient, clienteId: string, anioMes: string): Promise<Periodo> {

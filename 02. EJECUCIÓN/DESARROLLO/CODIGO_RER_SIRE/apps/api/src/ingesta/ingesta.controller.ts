@@ -10,6 +10,7 @@ import { TAMANO_MAXIMO } from './archivo-sire';
 import { IngestaService } from './ingesta.service';
 
 const registro = z.object({ registro: z.enum(['COMPRA', 'VENTA'], { message: 'Elige Compras o Ventas' }) });
+const descarga = registro.extend({ soloComparar: z.boolean().optional() });
 const filtro = z.object({
   registro: z.enum(['COMPRA', 'VENTA']),
   estado: z.enum(['POR_REVISAR', 'CONTABILIZADA', 'EXCLUIDA']).optional(),
@@ -41,8 +42,14 @@ export class IngestaController {
 
   @Post('descargas-sire')
   @RequierePermiso('datos.obtener')
-  descargar(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Param('anioMes', mes) am: string, @Body(new Valida(registro)) d: z.infer<typeof registro>, @Usuario() u: UsuarioActual, @Origen() o: OrigenPeticion) {
-    return this.ingesta.solicitarDescarga(ctx, clienteId, am, d.registro, u, o);
+  descargar(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Param('anioMes', mes) am: string, @Body(new Valida(descarga)) d: z.infer<typeof descarga>, @Usuario() u: UsuarioActual, @Origen() o: OrigenPeticion) {
+    return this.ingesta.solicitarDescarga(ctx, clienteId, am, d.registro, u, o, d.soloComparar ?? false);
+  }
+
+  @Get('importaciones/:loteId/comparacion')
+  @RequierePermiso('empresas.ver')
+  comparar(@Ctx() ctx: Contexto, @Param('clienteId') clienteId: string, @Param('anioMes', mes) am: string, @Param('loteId', IdValido) loteId: string, @Usuario() u: UsuarioActual, @Origen() o: OrigenPeticion) {
+    return this.ingesta.compararLote(ctx, clienteId, am, loteId, u, o);
   }
 
   @Get('importaciones')

@@ -59,7 +59,7 @@ export function Liquidacion() {
   const [guardando, setGuardando] = useState(false);
   const base = `/empresas/${id}/periodos/${periodo}`;
 
-  useTitulo(`Liquidación · ${nombrePeriodo(periodo)}`);
+  useTitulo(`Declaración mensual (FV 621) · ${nombrePeriodo(periodo)}`);
 
   const tomar = (l: Liquidacion) => {
     setDatos(l);
@@ -117,11 +117,11 @@ export function Liquidacion() {
       <Migas pasos={[
         { texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' },
         { texto: empresa?.razonSocial ?? '…', a: `/empresas/${id}` },
-        { texto: `Liquidación · ${nombrePeriodo(periodo)}` },
+        { texto: `Declaración mensual (FV 621) · ${nombrePeriodo(periodo)}` },
       ]} />
       <div className="encabezado">
         <div>
-          <h1>Liquidación del FV 621 · {nombrePeriodo(periodo)}</h1>
+          <h1>Declaración mensual (FV 621) · {nombrePeriodo(periodo)}</h1>
           <p className="texto-suave">
             Calculada con las compras y ventas contabilizadas, en soles enteros por casilla.
             <Ayuda titulo="Cómo se calcula">

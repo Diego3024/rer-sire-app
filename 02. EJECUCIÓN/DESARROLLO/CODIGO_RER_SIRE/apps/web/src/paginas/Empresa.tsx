@@ -399,7 +399,7 @@ export function Empresa() {
                         <li>
                           <Icono nombre="calculadora" tamano={18} />
                           <div>
-                            <strong>Liquidación FV 621</strong>
+                            <strong>Declaración mensual (FV 621)</strong>
                             <small>Verifica el IGV, Renta RER y la comparación casilla por casilla con SUNAT.</small>
                           </div>
                           <Link className="boton boton-secundario ficha-checklist-btn" to={`/empresas/${ficha.id}/liquidacion`}>
