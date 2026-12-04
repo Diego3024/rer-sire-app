@@ -532,7 +532,7 @@ export class IngestaService {
         [clienteId, periodo.id, lote.registro],
       );
       const mapaLocal = new Map(locales.map((c) => [c.car, c]));
-      const mapaSunat = new Map(lectura.filas.map((f) => [f.car, f]));
+      const mapaSunat = new Map(lectura.comprobantes.map((f) => [f.car, f]));
       const red = (n: number) => Math.round(n * 100) / 100;
 
       const soloEnSunat: Array<{ documento: string; ruc: string | null; razonSocial: string | null; fecha: string; total: number; moneda: string }> = [];
@@ -540,7 +540,7 @@ export class IngestaService {
       const excluidosEnSistema: Array<{ documento: string; ruc: string | null; razonSocial: string | null; total: number; motivo: string | null }> = [];
       let iguales = 0;
 
-      for (const f of lectura.filas) {
+      for (const f of lectura.comprobantes) {
         const doc = `${f.serie}-${f.numero}`;
         const totSunat = red(f.total / 100);
         const loc = mapaLocal.get(f.car);
@@ -567,7 +567,7 @@ export class IngestaService {
         .map((c) => ({ documento: `${c.serie}-${c.numero}`, ruc: c.ruc, razonSocial: c.razonSocial, fecha: c.fecha, total: red(c.total), estadoRevision: c.estadoRevision }));
 
       const totalSistema = red(locales.filter((c) => c.estadoRevision !== 'EXCLUIDA').reduce((s, c) => s + c.total, 0));
-      const totalSunat = red(lectura.filas.reduce((s, f) => s + f.total / 100, 0));
+      const totalSunat = red(lectura.comprobantes.reduce((s, f) => s + f.total / 100, 0));
       const cuadra = soloEnSunat.length === 0 && soloEnSistema.length === 0 && conDiferencia.length === 0;
 
       // Descartar lote temporal: esta operación es de solo lectura y no altera comprobantes.
@@ -578,7 +578,7 @@ export class IngestaService {
         estado: 'LISTO',
         cuadra,
         iguales,
-        totalEnSunat: lectura.filas.length,
+        totalEnSunat: lectura.comprobantes.length,
         totalEnSistema: locales.filter((c) => c.estadoRevision !== 'EXCLUIDA').length,
         totales: { sistema: totalSistema, sunat: totalSunat, diferencia: red(totalSistema - totalSunat) },
         soloEnSunat,
