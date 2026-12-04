@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { revisarTexto } from './esquemas';
+import { rucValido } from './ruc';
 
 const legible = (v: string | undefined, ctx: z.RefinementCtx) => {
   const error = v ? revisarTexto(v) : null;
@@ -70,7 +71,7 @@ export const esquemaVersionRegla = z.object({
 });
 
 export const esquemaProveedorObservado = z.object({
-  ruc: z.string().regex(/^\d{11}$/, 'El RUC tiene 11 dígitos'),
+  ruc: z.string().trim().regex(/^\d{11}$/, 'El RUC tiene 11 dígitos').refine(rucValido, 'RUC no válido: revisa los 11 dígitos'),
   condicion: z.enum(['NO HABIDO', 'NO HALLADO', 'BAJA DE OFICIO', 'BAJA DEFINITIVA', 'SUSPENSIÓN TEMPORAL']),
   fuente: z.string().trim().min(3, 'Indica de dónde sale el dato').max(120).superRefine(legible),
 });

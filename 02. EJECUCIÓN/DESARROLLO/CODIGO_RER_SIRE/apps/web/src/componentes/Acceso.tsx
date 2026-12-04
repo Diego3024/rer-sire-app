@@ -21,15 +21,19 @@ export function MarcoAcceso({ children }: { children: ReactNode }) {
 
 type PropiedadesClave = Omit<ComponentPropsWithoutRef<'input'>, 'id' | 'type'> & {
   etiqueta: string;
+  accionEtiqueta?: ReactNode;
   error?: string;
 };
 
-export function CampoClave({ etiqueta, error, ...props }: PropiedadesClave) {
+export function CampoClave({ etiqueta, accionEtiqueta, error, ...props }: PropiedadesClave) {
   const id = useId();
   const [visible, setVisible] = useState(false);
   return (
     <div className={`campo${error ? ' con-error' : ''}`}>
-      <label className="campo-etiqueta" htmlFor={id}>{etiqueta}</label>
+      <div className="campo-cabecera">
+        <label className="campo-etiqueta" htmlFor={id}>{etiqueta}</label>
+        {accionEtiqueta}
+      </div>
       <div className="acceso-clave">
         <input {...props} id={id} type={visible ? 'text' : 'password'}
           aria-invalid={error ? true : undefined} aria-describedby={error ? `${id}-error` : undefined} />

@@ -1,10 +1,18 @@
 import { NOMBRE_ESTADO, type EstadoPeriodo } from '@rer/compartido';
+import { useEffect, type KeyboardEvent } from 'react';
 
 const ZONA = 'America/Lima';
 
 export function fechaHora(iso: string | null | undefined): string {
   if (!iso) return '—';
-  return new Date(iso).toLocaleString('es-PE', { timeZone: ZONA, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  return new Date(iso).toLocaleString('es-PE', {
+    timeZone: ZONA,
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
 }
 
 /** Fecha AAAA-MM-DD (sin hora) → dd/mm/aaaa */
@@ -26,6 +34,115 @@ export function diasHasta(iso: string): number {
 
 export function nombreEstado(estado: string): string {
   return NOMBRE_ESTADO[estado as EstadoPeriodo] ?? estado;
+}
+
+/** Formato numérico uniforme con dos decimales (H-17). */
+export function soles(valor: number | string | null | undefined): string {
+  const limpio = typeof valor === 'string' ? Number(valor.replace(/,/g, '')) : (valor ?? 0);
+  const numero = Number.isFinite(limpio) ? limpio : 0;
+  return numero.toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+/** Moneda uniforme con dos decimales: «S/ 1,234.56» para PEN o código para extranjera (H-17). */
+export function formatoMoneda(valor: number | string | null | undefined, moneda = 'PEN'): string {
+  const codigo = (moneda || 'PEN').trim().toUpperCase();
+  const prefijo = codigo === 'PEN' ? 'S/' : codigo;
+  return `${prefijo} ${soles(valor)}`;
+}
+
+/** Normaliza texto quitando tildes, minúsculas y espacios repetidos (H-10, H-19). */
+export function normalizarTexto(texto: string | null | undefined): string {
+  return (texto ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Actualiza el título del documento por vista (H-22). */
+export function useTitulo(vista: string) {
+  useEffect(() => {
+    document.title = vista ? `${vista} · RER Control` : 'RER Control · Estudio Contable ABC';
+  }, [vista]);
+}
+
+/** Patrón WAI-ARIA Tabs con flechas Izquierda/Derecha/Inicio/Fin (H-23). */
+export function navegarPestanas<T extends string>(
+  e: KeyboardEvent<HTMLElement>,
+  valores: readonly T[],
+  actual: T,
+  elegir: (nuevo: T) => void,
+) {
+  const idx = valores.indexOf(actual);
+  if (idx < 0) return;
+  let sig = -1;
+  if (e.key === 'ArrowRight') sig = (idx + 1) % valores.length;
+  else if (e.key === 'ArrowLeft') sig = (idx - 1 + valores.length) % valores.length;
+  else if (e.key === 'Home') sig = 0;
+  else if (e.key === 'End') sig = valores.length - 1;
+  if (sig < 0) return;
+  e.preventDefault();
+  elegir(valores[sig]);
+  const lista = e.currentTarget.closest('[role="tablist"]');
+  const botones = lista?.querySelectorAll<HTMLButtonElement>('[role="tab"]');
+  botones?.[sig]?.focus();
+}
+
+/** Etiquetas comprensibles para claves técnicas del archivo original de SIRE (OBS-19). */
+export const ETIQUETAS_ORIGEN_SIRE: Record<string, string> = {
+  RUC: 'RUC del contribuyente',
+  Ruc: 'RUC del contribuyente',
+  'Razon Social': 'Razón social del contribuyente',
+  'Apellidos y Nombres o Razón social': 'Razón social del contribuyente',
+  Periodo: 'Periodo tributario (AAAAMM)',
+  'CAR SUNAT': 'Código de Anotación de Registro (CAR SUNAT)',
+  'Fecha de emisión': 'Fecha de emisión',
+  'Fecha Vcto/Pago': 'Fecha de vencimiento o pago',
+  'Tipo CP/Doc.': 'Tipo de comprobante (código SUNAT)',
+  'Serie del CDP': 'Serie del comprobante',
+  'Nro CP o Doc. Nro Inicial (Rango)': 'Número del comprobante',
+  'Nro Final (Rango)': 'Número final del rango',
+  'Tipo Doc Identidad': 'Tipo de documento de identidad',
+  'Nro Doc Identidad': 'RUC o documento de contraparte',
+  'Apellidos Nombres/ Razón Social': 'Proveedor o cliente',
+  'BI Gravado DG': 'Base imponible · Destino gravado (DG)',
+  'IGV / IPM DG': 'IGV / IPM · Destino gravado (DG)',
+  'BI Gravado DGNG': 'Base imponible · Destino mixto (DGNG)',
+  'IGV / IPM DGNG': 'IGV / IPM · Destino mixto (DGNG)',
+  'BI Gravado DNG': 'Base imponible · Destino no gravado (DNG)',
+  'IGV / IPM DNG': 'IGV / IPM · Destino no gravado (DNG)',
+  'Valor Adq. NG': 'Valor de adquisiciones no gravadas',
+  'BI Gravada': 'Base imponible gravada',
+  'Dscto BI': 'Descuento de base imponible',
+  'IGV / IPM': 'IGV / IPM',
+  'Dscto IGV / IPM': 'Descuento de IGV / IPM',
+  'Mto Exonerado': 'Monto exonerado',
+  'Mto Inafecto': 'Monto inafecto',
+  'Valor Facturado Exportación': 'Valor facturado de exportación',
+  'Otros Trib/ Cargos': 'Otros tributos y cargos',
+  'Otros Tributos': 'Otros tributos y cargos',
+  'Total CP': 'Importe total del comprobante',
+  Moneda: 'Moneda de emisión',
+  'Tipo de Cambio': 'Tipo de cambio SUNAT',
+  'Tipo Cambio': 'Tipo de cambio SUNAT',
+  'Fecha Emisión Doc Modificado': 'Fecha del comprobante modificado',
+  'Tipo CP Modificado': 'Tipo de comprobante modificado',
+  'Serie CP Modificado': 'Serie del comprobante modificado',
+  'Nro CP Modificado': 'Número del comprobante modificado',
+  'Est. Comp.': 'Estado del comprobante en SUNAT',
+  'Est. Comp': 'Estado del comprobante en SUNAT',
+  Incal: 'Indicador de cálculo / inconsistencia SUNAT (Incal)',
+  IMB: 'Impuesto a la Materia / Indicador IMB',
+  CLU: 'Campo de libre utilización (CLU)',
+  'DAM / CP': 'Declaración Aduanera de Mercancías (DAM)',
+  'Clasif de Bss y Sss': 'Clasificación de bienes y servicios',
+  'Tipo de Nota': 'Tipo de nota de crédito o débito',
+  'Tipo Operación': 'Tipo de operación SUNAT',
+};
+
+export function etiquetaOrigenSire(clave: string): string {
+  return ETIQUETAS_ORIGEN_SIRE[clave] ?? clave;
 }
 
 export const EVENTOS: Record<string, string> = {

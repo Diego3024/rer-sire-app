@@ -15,6 +15,7 @@ const filtro = z.object({
   estado: z.enum(['POR_REVISAR', 'CONTABILIZADA', 'EXCLUIDA']).optional(),
   alerta: z.string().regex(/^[A-Z0-9_]{2,20}$/).optional(),
   buscar: z.string().max(60).optional(),
+  orden: z.enum(['fecha', 'total_desc', 'total_asc', 'tercero']).optional(),
   pagina: z.coerce.number().int().min(1).default(1),
   porPagina: z.coerce.number().int().min(1).max(200).default(50),
 });

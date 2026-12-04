@@ -26,6 +26,8 @@ export class EmpresasService {
 
   /** Cartera visible para el usuario (RLS) con el estado del periodo elegido en la barra superior. */
   listar(ctx: Contexto, filtro: { estado: 'ACTIVO' | 'BAJA'; buscar?: string; periodo?: string }) {
+    const termino = filtro.buscar?.replace(/\s+/g, ' ').trim() || null;
+    const sinAcentos = (expr: string) => `translate(lower(${expr}), 'áéíóúäëïöüàèìòùâêîôû', 'aeiouaeiouaeiouaeiou')`;
     return this.db.transaccion(ctx, async (db) => {
       const { rows } = await db.query(
         `SELECT ${COLUMNAS_LISTA},
@@ -34,9 +36,9 @@ export class EmpresasService {
            FROM cliente c ${UNIONES_LISTA}
            LEFT JOIN periodo p ON p.cliente_id = c.id AND p.anio_mes = $3
           WHERE c.estado = $1
-            AND ($2::text IS NULL OR c.ruc LIKE $2 || '%' OR c.razon_social ILIKE '%' || $2 || '%')
+            AND ($2::text IS NULL OR c.ruc LIKE '%' || $2 || '%' OR ${sinAcentos('c.razon_social')} LIKE '%' || ${sinAcentos('$2')} || '%')
           ORDER BY c.razon_social`,
-        [filtro.estado, filtro.buscar?.trim() || null, filtro.periodo ?? null],
+        [filtro.estado, termino, filtro.periodo ?? null],
       );
       return rows;
     });

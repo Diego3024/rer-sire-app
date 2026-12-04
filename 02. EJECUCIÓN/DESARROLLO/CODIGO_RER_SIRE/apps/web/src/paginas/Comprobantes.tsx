@@ -1,18 +1,17 @@
 import {
   MOTIVOS_EXCLUSION, NOMBRE_ESTADO_REVISION, NOMBRE_REGISTRO, NOMBRE_SEVERIDAD, nombrePeriodo,
-  type ColumnaSire, type EstadoRevision, type Registro, type Severidad,
+  type ColumnaSire, type EstadoPeriodo, type EstadoRevision, type Registro, type Severidad,
 } from '@rer/compartido';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api, descargar, ErrorApi } from '../api';
 import { useAvisos } from '../componentes/avisos';
 import { Icono } from '../componentes/iconos';
-import { Aviso, Ayuda, Campo, Cargando, Insignia, Migas, Modal, useEnvio, Vacio } from '../componentes/ui';
-import { fecha, fechaHora } from '../formato';
+import { Aviso, Ayuda, Campo, Cargando, Insignia, Migas, Modal, PaginacionTabla, useEnvio, Vacio } from '../componentes/ui';
+import { etiquetaOrigenSire, fecha, fechaHora, formatoMoneda, navegarPestanas, soles, useTitulo } from '../formato';
 import { useSesion } from '../sesion';
 import './comprobantes-vista.css';
 
-const soles = (n: number | null | undefined) => (n ?? 0).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const nombreEstado = (e: string) => NOMBRE_ESTADO_REVISION[e as EstadoRevision] ?? e;
 const ruta = (r: Registro) => (r === 'COMPRA' ? 'compras' : 'ventas');
 
@@ -120,6 +119,9 @@ interface Decision {
 const ICONO_SEVERIDAD: Record<Severidad, 'alerta' | 'info'> = { CRITICA: 'alerta', ALTA: 'alerta', MEDIA: 'alerta', INFO: 'info' };
 const ORIGEN: Record<Fila['origen'], string> = { ARCHIVO: 'Archivo de SIRE', API: 'API de SIRE' };
 const sinDocumento = (nro: string) => ['0', '-', ''].includes(nro ?? '');
+const esImportacionSinTercero = (f: Pick<Fila, 'tipo' | 'razonSocial'>) => !f.razonSocial && (f.tipo === '50' || f.tipo === '53');
+const nombreTercero = (f: Pick<Fila, 'tipo' | 'razonSocial'>) =>
+  f.razonSocial || (f.tipo === '50' ? 'Aduanas (DUA de importación)' : f.tipo === '53' ? 'Aduanas / Courier (importación)' : 'Sin identificar');
 const ESTADOS_EDITABLES = ['PENDIENTE', 'PROCESADO_CON_OBSERVACIONES'];
 
 /** ¿Se puede decidir en este mes? Igual que la API: en preparación, o en revisión solo el contador. */
@@ -127,8 +129,20 @@ export function mesEditable(estadoMes: string | undefined, puedeValidar: boolean
   return !!estadoMes && (ESTADOS_EDITABLES.includes(estadoMes) || (estadoMes === 'EN_REVISION_HUMANA' && puedeValidar));
 }
 
+export interface ResumenComprobantesMes {
+  comprasTotal: number;
+  comprasPorRevisar: number;
+  ventasTotal: number;
+  ventasPorRevisar: number;
+}
+
 /** A11 a A14 en la ficha de la empresa: obtener los comprobantes del mes y ver cuánto falta revisar. */
-export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial }: { clienteId: string; anioMes: string; editable: boolean; conCredencial: boolean }) {
+export function ComprobantesDelMes({
+  clienteId, anioMes, editable, conCredencial, activa = true, estadoMes, onResumenCambio,
+}: {
+  clienteId: string; anioMes: string; editable: boolean; conCredencial: boolean; activa?: boolean; estadoMes?: EstadoPeriodo;
+  onResumenCambio?: (r: ResumenComprobantesMes) => void;
+}) {
   const { puede } = useSesion();
   const avisar = useAvisos();
   const base = `/empresas/${clienteId}/periodos/${anioMes}`;
@@ -137,11 +151,19 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
   const [previa, setPrevia] = useState<Lote | null>(null);
   const [descarga, setDescarga] = useState<{ registro: Registro; lote: Lote | null; error: string | null } | null>(null);
   const reloj = useRef<number>();
+  const onResumenRef = useRef(onResumenCambio);
+  onResumenRef.current = onResumenCambio;
 
   const cargar = useCallback(async () => {
     const [c, v] = await Promise.all((['COMPRA', 'VENTA'] as const).map((r) =>
       api<{ resumen: ResumenEstado[]; totalFilas: number }>('GET', `${base}/comprobantes?registro=${r}&porPagina=1&alerta=TODAS`)));
     setResumen({ COMPRA: { estados: c.resumen, conAlertas: c.totalFilas }, VENTA: { estados: v.resumen, conAlertas: v.totalFilas } });
+    onResumenRef.current?.({
+      comprasTotal: c.resumen.reduce((s, f) => s + f.cantidad, 0),
+      comprasPorRevisar: c.resumen.find((f) => f.estado === 'POR_REVISAR')?.cantidad ?? 0,
+      ventasTotal: v.resumen.reduce((s, f) => s + f.cantidad, 0),
+      ventasPorRevisar: v.resumen.find((f) => f.estado === 'POR_REVISAR')?.cantidad ?? 0,
+    });
   }, [base]);
 
   useEffect(() => {
@@ -187,10 +209,25 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
     void cargar();
   };
 
+  const puedeCargar = editable && activa && puede('datos.obtener');
+  const motivoSoloLectura = !activa
+    ? 'La empresa está dada de baja: los comprobantes son de solo lectura.'
+    : !editable
+      ? (estadoMes === 'EN_REVISION_HUMANA'
+        ? 'El mes está en revisión del contador: no se pueden cargar comprobantes.'
+        : 'El mes ya fue validado o declarado: no se pueden cargar comprobantes.')
+      : !puede('datos.obtener')
+        ? 'Tu rol es de solo lectura: puedes revisar los comprobantes pero no cargar nuevos archivos.'
+        : null;
+
   return (
-    <section className="tarjeta tarjeta-ancha">
-      <h2>Comprobantes de {nombrePeriodo(anioMes)}</h2>
-      {!editable && <p className="texto-suave">El mes ya fue enviado a revisión o validado: no se pueden cargar comprobantes.</p>}
+    <div className="ficha-comprobantes-bloque">
+      {motivoSoloLectura && <Aviso tipo="info">{motivoSoloLectura}</Aviso>}
+      {puedeCargar && !conCredencial && (
+        <Aviso tipo="info" titulo="La empresa aún no tiene credenciales SIRE">
+          La descarga automática desde SUNAT no está disponible todavía. Puedes cargar tus registros ahora mismo con <strong>Importar compras</strong> e <strong>Importar ventas</strong>.
+        </Aviso>
+      )}
       {!resumen ? <Cargando /> : (
         <div className="registros">
           {(['COMPRA', 'VENTA'] as const).map((r) => {
@@ -198,10 +235,21 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
             const total = estados.reduce((s, f) => s + f.cantidad, 0);
             const porRevisar = estados.find((f) => f.estado === 'POR_REVISAR')?.cantidad ?? 0;
             const avance = total ? Math.round(((total - porRevisar) / total) * 100) : 0;
+            const etiquetaImportar = r === 'COMPRA' ? 'Importar compras' : 'Importar ventas';
             return (
               <div key={r} className="registro">
                 <h3>{NOMBRE_REGISTRO[r]}</h3>
-                {total === 0 ? <p className="texto-suave">Todavía no hay comprobantes. Tráelos de SIRE o importa el archivo de la propuesta.</p> : (
+                {total === 0 ? (
+                  <p className="texto-suave">
+                    {puedeCargar
+                      ? (conCredencial
+                        ? `Todavía no hay ${r === 'COMPRA' ? 'compras' : 'ventas'} cargadas. Descárgalas de SIRE o importa el archivo de la propuesta.`
+                        : `Todavía no hay ${r === 'COMPRA' ? 'compras' : 'ventas'} cargadas. Importa el archivo de la propuesta descargado de SUNAT.`)
+                      : !activa
+                        ? 'No se cargaron comprobantes en este mes.'
+                        : 'Todavía no hay comprobantes cargados para este mes.'}
+                  </p>
+                ) : (
                   <>
                     <div className="avance" role="img" aria-label={`${avance} % decididos`}>
                       <div className="avance-barra"><span style={{ width: `${avance}%` }} /></div>
@@ -211,7 +259,9 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
                       {estados.map((f) => (
                         <li key={f.estado}>
                           <Link to={`/empresas/${clienteId}/comprobantes/${ruta(r)}?estado=${f.estado}`} className="conteo">
-                            <Insignia estado={f.estado} texto={nombreEstado(f.estado)} /> <span>{f.cantidad}</span> <span className="texto-suave">S/ {soles(f.total)}</span>
+                            <Insignia estado={f.estado} texto={nombreEstado(f.estado)} />
+                            <span className="conteo-cantidad">{f.cantidad}</span>
+                            <span className="texto-suave conteo-importe">S/ {soles(f.total)}</span>
                           </Link>
                         </li>
                       ))}
@@ -225,19 +275,35 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
                 )}
                 <div className="botones">
                   {total > 0 && <Link className="boton" to={`/empresas/${clienteId}/comprobantes/${ruta(r)}`}>Revisar {r === 'COMPRA' ? 'compras' : 'ventas'}</Link>}
-                  {editable && puede('datos.obtener') && (
+                  {puedeCargar && (
                     <>
-                      <button type="button" className="boton boton-secundario" disabled={!conCredencial || (descarga?.registro === r && !descarga.error)}
-                        title={conCredencial ? undefined : 'La empresa no tiene credenciales SIRE: importa el archivo'} onClick={() => pedirDescarga(r)}>
+                      <button
+                        type="button"
+                        className={total === 0 && !conCredencial ? 'boton' : 'boton boton-secundario'}
+                        onClick={() => setImportar(r)}
+                      >
+                        <Icono nombre="subir" tamano={16} /> {etiquetaImportar}
+                      </button>
+                      <button
+                        type="button"
+                        className="boton boton-secundario"
+                        disabled={!conCredencial || (descarga?.registro === r && !descarga.error)}
+                        onClick={() => pedirDescarga(r)}
+                      >
                         <Icono nombre="nube" tamano={16} /> Descargar de SIRE
                       </button>
-                      <button type="button" className="boton boton-secundario" onClick={() => setImportar(r)}><Icono nombre="subir" tamano={16} /> Importar archivo</button>
                     </>
                   )}
                 </div>
+                {puedeCargar && (
+                  <small className="texto-suave bloque" style={{ marginTop: 8 }}>
+                    {!conCredencial && <><strong>SIRE bloqueado:</strong> faltan credenciales SIRE. </>}
+                    Propuesta desde SUNAT Operaciones en Línea › SIRE (<code>.txt</code>, <code>.csv</code> o <code>.zip</code>, máx. 10 MB).
+                  </small>
+                )}
                 {descarga?.registro === r && (
                   descarga.error
-                    ? <Aviso tipo="error">{descarga.error} <button type="button" className="enlace" onClick={() => { setDescarga(null); setImportar(r); }}>Importar el archivo</button></Aviso>
+                    ? <Aviso tipo="error">{descarga.error} <button type="button" className="enlace" onClick={() => { setDescarga(null); setImportar(r); }}>{etiquetaImportar}</button></Aviso>
                     : <Aviso tipo="info"><span className="girando" aria-hidden="true" /> {descarga.lote?.mensaje ?? 'Pidiendo el archivo a SUNAT…'}</Aviso>
                 )}
               </div>
@@ -246,24 +312,32 @@ export function ComprobantesDelMes({ clienteId, anioMes, editable, conCredencial
         </div>
       )}
       {resumen && resumen.COMPRA.estados.length + resumen.VENTA.estados.length > 0 && (
-        <div className="botones">
+        <div className="botones" style={{ marginTop: 14 }}>
           <Link className="boton boton-secundario" to={`/empresas/${clienteId}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Ver liquidación del FV 621</Link>
         </div>
       )}
       {importar && <ImportarArchivo base={base} registro={importar} onCerrar={() => setImportar(null)} onPrevia={(l) => { setImportar(null); setPrevia(l); }} />}
       {previa && <Previa base={base} lote={previa} onCerrar={() => terminar()} onListo={terminar} />}
-    </section>
+    </div>
   );
 }
 
 function ImportarArchivo({ base, registro, onCerrar, onPrevia }: { base: string; registro: Registro; onCerrar: () => void; onPrevia: (l: Lote) => void }) {
   const [archivo, setArchivo] = useState<File | null>(null);
   const [encima, setEncima] = useState(false);
-  const { enviando, error, enviar } = useEnvio();
+  const { enviando, error, enviar, limpiar } = useEnvio();
   const entrada = useRef<HTMLInputElement>(null);
   const grande = archivo && archivo.size > 10 * 1024 * 1024;
+  const elegirOtro = () => {
+    limpiar();
+    setArchivo(null);
+    if (entrada.current) {
+      entrada.current.value = '';
+      entrada.current.click();
+    }
+  };
   return (
-    <Modal titulo={`Importar ${NOMBRE_REGISTRO[registro].toLowerCase()}`} onCerrar={onCerrar}>
+    <Modal titulo={registro === 'COMPRA' ? 'Importar compras (RCE)' : 'Importar ventas (RVIE)'} onCerrar={onCerrar}>
       <form onSubmit={async (e) => {
         e.preventDefault();
         if (!archivo) return;
@@ -275,17 +349,24 @@ function ImportarArchivo({ base, registro, onCerrar, onPrevia }: { base: string;
       }}>
         <p className="texto-suave">Usa el archivo de la propuesta que se descarga en SUNAT (SIRE): .txt, .csv o .zip, hasta 10 MB. También se acepta si lo abriste y guardaste en Excel. Antes de cambiar algo verás un resumen.</p>
         <Aviso tipo="info">Sube el archivo completo, sin borrar filas ni cambiar datos. Para quitar un comprobante usa <b>Excluir</b> dentro del sistema: las filas que faltan pasan a «Excluido en SIRE» y las que se modificaron no se cargan.</Aviso>
-        {error && <Aviso tipo="error">{error.message}</Aviso>}
+        {error && (
+          <Aviso tipo="error" titulo="No se pudo procesar el archivo">
+            {error.message}{' '}
+            <button type="button" className="enlace" style={{ margin: 0 }} onClick={elegirOtro}>
+              Elegir otro archivo
+            </button>
+          </Aviso>
+        )}
         <div className={`zona-archivo${encima ? ' encima' : ''}${archivo ? ' con-archivo' : ''}`}
           onDragOver={(e) => { e.preventDefault(); setEncima(true); }}
           onDragLeave={() => setEncima(false)}
-          onDrop={(e) => { e.preventDefault(); setEncima(false); setArchivo(e.dataTransfer.files?.[0] ?? null); }}>
+          onDrop={(e) => { e.preventDefault(); setEncima(false); limpiar(); setArchivo(e.dataTransfer.files?.[0] ?? null); }}>
           <Icono nombre="subir" tamano={28} />
           {archivo ? (
             <span><strong>{archivo.name}</strong> · {(archivo.size / 1024).toLocaleString('es-PE', { maximumFractionDigits: 1 })} KB</span>
           ) : <span>Arrastra el archivo aquí o</span>}
-          <button type="button" className="boton boton-secundario" onClick={() => entrada.current?.click()}>{archivo ? 'Elegir otro' : 'Elegir archivo'}</button>
-          <input ref={entrada} type="file" accept=".txt,.csv,.zip" className="oculto" aria-label="Archivo de SIRE" onChange={(e) => setArchivo(e.target.files?.[0] ?? null)} />
+          <button type="button" className="boton boton-secundario" onClick={elegirOtro}>{archivo ? 'Elegir otro archivo' : 'Elegir archivo'}</button>
+          <input ref={entrada} type="file" accept=".txt,.csv,.zip" className="oculto" aria-label="Archivo de SIRE" onChange={(e) => { limpiar(); setArchivo(e.target.files?.[0] ?? null); }} />
         </div>
         {grande && <p className="campo-error">El archivo pasa los 10 MB permitidos.</p>}
         <div className="acciones-modal">
@@ -304,19 +385,60 @@ function Previa({ base, lote, onCerrar, onListo }: { base: string; lote: Lote; o
     onListo('Carga cancelada. No cambió ningún comprobante.');
   };
   return (
-    <Modal titulo={`Resumen antes de aplicar · ${NOMBRE_REGISTRO[lote.registro]}`} onCerrar={onCerrar} ancho={720}>
-      <p className="texto-suave">{lote.origen === 'API' ? 'Descargado de SIRE' : `Archivo ${lote.nombreArchivo}`} · {lote.filasLeidas} filas leídas</p>
+    <Modal titulo={`Resumen antes de aplicar · ${NOMBRE_REGISTRO[lote.registro]}`} onCerrar={onCerrar} ancho={740}>
+      <div className="previa-archivo">
+        <span className="previa-archivo-nombre">
+          <Icono nombre="documento" tamano={17} />
+          <span className={lote.origen === 'API' ? undefined : 'mono'}>
+            {lote.origen === 'API' ? 'Descargado desde SIRE' : lote.nombreArchivo}
+          </span>
+        </span>
+        <span className="previa-archivo-filas">{lote.filasLeidas} filas leídas</span>
+      </div>
       {lote.archivoRepetido && (
-        <Aviso tipo="atencion">Este mismo archivo ya se cargó el {fechaHora(lote.archivoRepetido.fechaHora)} por {lote.archivoRepetido.usuario}. ¿Quieres aplicarlo otra vez?</Aviso>
+        <Aviso tipo="atencion" titulo="Archivo ya cargado anteriormente">
+          Este mismo archivo ya se cargó el {fechaHora(lote.archivoRepetido.fechaHora)} por {lote.archivoRepetido.usuario}. ¿Quieres aplicarlo otra vez?
+        </Aviso>
       )}
       {error && <Aviso tipo="error">{error.message}</Aviso>}
-      <div className="cifras">
-        <div><strong>{lote.nuevos}</strong><span>nuevos</span><small>{lote.registro === 'COMPRA' ? 'llegan «Por revisar»' : 'llegan «Contabilizada»'}</small></div>
-        <div><strong>{lote.seMantienen}</strong><span>se mantienen</span><small>conservan su estado</small></div>
-        <div><strong>{lote.excluidosSire}</strong><span>ya no están en SIRE</span><small>pasan a «Excluido en SIRE»</small></div>
-        <div><strong>{lote.filasRechazadas}</strong><span>filas con error</span><small>no se cargan</small></div>
+      <div className="previa-cifras">
+        <div className={`previa-cifra${(lote.nuevos ?? 0) > 0 ? ' destacada' : ''}`}>
+          <strong>{lote.nuevos}</strong>
+          <span>Nuevos</span>
+          <small>{lote.registro === 'COMPRA' ? 'Llegan «Por revisar»' : 'Llegan «Contabilizada»'}</small>
+        </div>
+        <div className="previa-cifra">
+          <strong>{lote.seMantienen}</strong>
+          <span>Se mantienen</span>
+          <small>Conservan su estado actual</small>
+        </div>
+        <div className={`previa-cifra${(lote.excluidosSire ?? 0) > 0 ? ' alerta' : ''}`}>
+          <strong>{lote.excluidosSire}</strong>
+          <span>Ya no están en SIRE</span>
+          <small>Pasan a «Excluido en SIRE»</small>
+        </div>
+        <div className={`previa-cifra${(lote.filasRechazadas ?? 0) > 0 ? ' error' : ''}`}>
+          <strong>{lote.filasRechazadas}</strong>
+          <span>Filas con error</span>
+          <small>No se cargan</small>
+        </div>
       </div>
-      {lote.totales && <p>Total del archivo: base S/ {soles(lote.totales.base)} · IGV S/ {soles(lote.totales.igv)} · total S/ {soles(lote.totales.total)}</p>}
+      {lote.totales && (
+        <div className="previa-totales">
+          <div>
+            <span>Base imponible</span>
+            <strong>S/ {soles(lote.totales.base)}</strong>
+          </div>
+          <div>
+            <span>IGV</span>
+            <strong>S/ {soles(lote.totales.igv)}</strong>
+          </div>
+          <div className="previa-total-final">
+            <span>Total del archivo</span>
+            <strong>S/ {soles(lote.totales.total)}</strong>
+          </div>
+        </div>
+      )}
       {lote.cambios && lote.cambios.salen.length > 0 && (
         <>
           {lote.cambios.salen.length > lote.cambios.cargados * 0.2 && (
@@ -353,13 +475,16 @@ function Previa({ base, lote, onCerrar, onListo }: { base: string; lote: Lote; o
           </table>
         </details>
       )}
-      <p className="texto-suave">Al aplicar, las reglas revisan el mes y dejan alertas; ningún comprobante cambia de estado por una alerta.</p>
+      <p className="previa-nota">
+        <Icono nombre="info" tamano={16} />
+        <span>Al aplicar, las reglas revisan el mes y dejan alertas; ningún comprobante cambia de estado por una alerta.</span>
+      </p>
       <div className="acciones-modal">
         <button type="button" className="boton boton-secundario" disabled={enviando} onClick={cancelar}>Cancelar carga</button>
-        <button type="button" className="boton" disabled={enviando} onClick={async () => {
+        <button type="button" className="boton" disabled={enviando} autoFocus onClick={async () => {
           const r = await enviar(() => api<Lote>('POST', `${base}/importaciones/${lote.loteId}/aplicacion`));
           if (r) onListo(`Listo: ${r.nuevos} nuevos, ${r.seMantienen} se mantienen y ${r.excluidosSire} pasaron a «Excluido en SIRE».`);
-        }}>{enviando ? 'Aplicando…' : 'Aplicar'}</button>
+        }}>{enviando ? 'Aplicando…' : 'Aplicar carga'}</button>
       </div>
     </Modal>
   );
@@ -387,13 +512,24 @@ function ChipsAlertas({ alertas, compacto = false }: { alertas: Alerta[]; compac
   );
 }
 
-type Dialogo = { tipo: 'excluir'; ids: string[] } | { tipo: 'eliminar'; ids: string[] };
+const GUIA_ALERTA: Record<string, string> = {
+  FECHA_FUERA_MES: 'Verifica si el comprobante está dentro del plazo legal (12 meses desde su emisión) para usar el crédito fiscal del IGV y si corresponde declararlo en este periodo.',
+  MONEDA_EXTRANJERA: 'Confirma el tipo de cambio aplicado por SUNAT/SIRE y el importe equivalente en soles.',
+  IMPORTACION: 'Revisa que la DUA o documento de courier corresponda a la empresa y que el IGV pagado en aduana coincida.',
+  PROVEEDOR_OBSERVADO: 'Consulta el RUC en SUNAT: un proveedor No Habido puede invalidar el crédito fiscal si no se sustenta.',
+  RUC_INVALIDO: 'Verifica el número de RUC del tercero en el comprobante original antes de contabilizarlo.',
+  DUPLICADO: 'Comprueba si este comprobante ya fue contabilizado en este mes o en un periodo anterior.',
+  NOTA_SIN_REFERENCIA: 'Verifica que el comprobante original que modifica esta nota esté registrado o haya sido declarado anteriormente.',
+  MONTO_ATIPICO: 'Valida con el cliente si el importe corresponde a una operación real del giro del negocio.',
+};
+
+type Dialogo = { tipo: 'excluir'; ids: string[]; desdeFicha?: boolean } | { tipo: 'eliminar'; ids: string[] };
 
 /**
  * A14 · Lista del mes con la vista resumida de SISCONT y la revisión: alertas de las reglas junto a cada
  * comprobante, filtros, búsqueda y decisiones individuales o masivas con «Deshacer».
  */
-export function ListaComprobantes() {
+export function ListaComprobantes({ modoTablaTributaria = false }: { modoTablaTributaria?: boolean }) {
   const { id, registro: rutaRegistro } = useParams();
   const registro: Registro = rutaRegistro === 'ventas' ? 'VENTA' : 'COMPRA';
   const { periodo, puede } = useSesion();
@@ -401,22 +537,59 @@ export function ListaComprobantes() {
   const [parametros, setParametros] = useSearchParams();
   const estado = parametros.get('estado') ?? '';
   const alerta = parametros.get('alerta') ?? '';
+  const orden = parametros.get('orden') ?? 'fecha';
   const [buscar, setBuscar] = useState(parametros.get('buscar') ?? '');
   const [pagina, setPagina] = useState(1);
+  const [porPagina, setPorPagina] = useState(10);
   const [datos, setDatos] = useState<Lista | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [empresa, setEmpresa] = useState<{ razonSocial: string; estado: string } | null>(null);
   const [estadoMes, setEstadoMes] = useState<string | undefined>(undefined);
   const [detalle, setDetalle] = useState<string | null>(null);
-  const [vistaCompleta, setVistaCompleta] = useState(false);
   const [seleccion, setSeleccion] = useState<Set<string>>(new Set());
   const [dialogo, setDialogo] = useState<Dialogo | null>(null);
   const [trabajando, setTrabajando] = useState(false);
   const [exportando, setExportando] = useState(false);
+  const [mostrarColsEmpresa, setMostrarColsEmpresa] = useState(false);
+  const [estadoExportacion, setEstadoExportacion] = useState<{ tipo: 'exito' | 'error'; mensaje: string } | null>(null);
   const busqueda = useRef<HTMLInputElement>(null);
-  const POR_PAGINA = 6;
+  const botonExcluirFichaRef = useRef<HTMLButtonElement>(null);
   const base = `/empresas/${id}/periodos/${periodo}`;
   const editable = puede('comprobantes.decidir') && empresa?.estado === 'ACTIVO' && mesEditable(estadoMes, puede('periodo.validar'));
+
+  useTitulo(
+    modoTablaTributaria
+      ? `Tabla tributaria · ${NOMBRE_REGISTRO[registro]} · ${nombrePeriodo(periodo)}`
+      : `${NOMBRE_REGISTRO[registro]} · ${nombrePeriodo(periodo)}`,
+  );
+
+  const cerrarDetalle = useCallback((idCerrado?: string | null) => {
+    const objetivo = idCerrado ?? detalle;
+    setDetalle(null);
+    if (objetivo) {
+      window.setTimeout(() => {
+        document.querySelector<HTMLElement>(`[data-doc-id="${objetivo}"]`)?.focus();
+      }, 20);
+    }
+  }, [detalle]);
+
+  const exportarExcel = async () => {
+    setExportando(true);
+    setEstadoExportacion(null);
+    const lista = estado ? ({ POR_REVISAR: 'por_revisar', CONTABILIZADA: 'contabilizadas', EXCLUIDA: 'excluidas' } as Record<string, string>)[estado] : 'todas';
+    const nombreArchivo = `${registro === 'COMPRA' ? 'Compras' : 'Ventas'}_${lista}_${periodo}.xlsx`;
+    try {
+      await descargar(`${base}/exportacion?registro=${registro}${estado ? `&estado=${estado}` : ''}`, nombreArchivo);
+      setEstadoExportacion({ tipo: 'exito', mensaje: `Descarga lista: ${nombreArchivo}. Revisa la carpeta de descargas de tu navegador.` });
+      avisar({ tipo: 'exito', texto: `Se descargó ${nombreArchivo}.` });
+    } catch (e) {
+      const msg = (e as Error).message || 'No se pudo generar el archivo Excel.';
+      setEstadoExportacion({ tipo: 'error', mensaje: msg });
+      avisar({ tipo: 'error', texto: msg });
+    } finally {
+      setExportando(false);
+    }
+  };
 
   const fijar = (clave: string, valor: string) => {
     const p = new URLSearchParams(parametros);
@@ -436,9 +609,10 @@ export function ListaComprobantes() {
   }, [id, periodo]);
 
   const cargar = useCallback(async () => {
-    const q = new URLSearchParams({ registro, pagina: String(pagina), porPagina: String(POR_PAGINA) });
+    const q = new URLSearchParams({ registro, pagina: String(pagina), porPagina: String(porPagina) });
     if (estado) q.set('estado', estado);
     if (alerta) q.set('alerta', alerta);
+    if (orden && orden !== 'fecha') q.set('orden', orden);
     if (buscar.trim()) q.set('buscar', buscar.trim());
     try {
       setDatos(await api<Lista>('GET', `${base}/comprobantes?${q}`));
@@ -446,7 +620,7 @@ export function ListaComprobantes() {
     } catch (e) {
       setError((e as Error).message);
     }
-  }, [base, registro, estado, alerta, buscar, pagina]);
+  }, [base, registro, estado, alerta, orden, buscar, pagina, porPagina]);
 
   useEffect(() => {
     const t = window.setTimeout(() => void cargar(), 200);
@@ -463,14 +637,14 @@ export function ListaComprobantes() {
         e.preventDefault();
         busqueda.current?.focus();
       } else if (e.key === 'Escape' && !dialogo && detalle) {
-        setDetalle(null);
+        cerrarDetalle(detalle);
       } else if (e.key === 'Escape' && !dialogo && seleccion.size > 0) {
         setSeleccion(new Set());
       }
     };
     window.addEventListener('keydown', tecla);
     return () => window.removeEventListener('keydown', tecla);
-  }, [dialogo, detalle, seleccion.size]);
+  }, [dialogo, detalle, seleccion.size, cerrarDetalle]);
 
   const decidir = async (ids: string[], nuevo: EstadoRevision, motivo?: string, deshaciendo = false): Promise<boolean> => {
     setTrabajando(true);
@@ -522,26 +696,49 @@ export function ListaComprobantes() {
     return n;
   });
   const marcados = [...seleccion];
-  const paginas = datos ? Math.max(1, Math.ceil(datos.totalFilas / POR_PAGINA)) : 1;
+  const paginas = datos ? Math.max(1, Math.ceil(datos.totalFilas / porPagina)) : 1;
   const tercero = registro === 'COMPRA' ? 'Proveedor' : 'Cliente';
   const conteo = (e: string) => datos?.resumen.find((r) => r.estado === e)?.cantidad ?? 0;
   const totalMes = datos?.resumen.reduce((s, r) => s + r.cantidad, 0) ?? 0;
   const filasPorId = useMemo(() => new Map(filas.map((f) => [f.id, f])), [filas]);
+  const mesCerrado = estadoMes === '';
+  const motivoSoloLecturaLista = !mesCerrado && estadoMes !== undefined && !editable
+    ? (empresa?.estado === 'BAJA'
+      ? 'La empresa está dada de baja: los comprobantes son de solo lectura.'
+      : !puede('comprobantes.decidir')
+        ? 'Tu rol es de solo lectura: puedes consultar los comprobantes pero no modificar su estado.'
+        : estadoMes === 'EN_REVISION_HUMANA'
+          ? 'El mes está en revisión del contador: solo él puede cambiar comprobantes.'
+          : 'El mes ya fue validado o declarado: los comprobantes son de solo lectura.')
+    : null;
 
   return (
     <div className="revision-pagina">
-      <Migas pasos={[
-        { texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' },
-        { texto: empresa?.razonSocial ?? '…', a: `/empresas/${id}` },
-        { texto: `${NOMBRE_REGISTRO[registro]} · ${nombrePeriodo(periodo)}` },
-      ]} />
+      <Migas pasos={
+        modoTablaTributaria
+          ? [
+              { texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' },
+              { texto: empresa?.razonSocial ?? '…', a: `/empresas/${id}` },
+              { texto: `${NOMBRE_REGISTRO[registro]} · ${nombrePeriodo(periodo)}`, a: `/empresas/${id}/comprobantes/${ruta(registro)}` },
+              { texto: 'Tabla tributaria SIRE' },
+            ]
+          : [
+              { texto: puede('cartera.asignar') ? 'Empresas' : 'Mis empresas', a: '/empresas' },
+              { texto: empresa?.razonSocial ?? '…', a: `/empresas/${id}` },
+              { texto: `${NOMBRE_REGISTRO[registro]} · ${nombrePeriodo(periodo)}` },
+            ]
+      } />
       <div className="encabezado">
         <div>
-          <h1>{NOMBRE_REGISTRO[registro]} · {nombrePeriodo(periodo)}</h1>
+          <h1>
+            {modoTablaTributaria ? `Tabla tributaria SIRE · ${NOMBRE_REGISTRO[registro]}` : `${NOMBRE_REGISTRO[registro]} · ${nombrePeriodo(periodo)}`}
+          </h1>
           <p className="texto-suave">
-            {registro === 'COMPRA'
-              ? 'Decide con el cliente qué compras se contabilizan. Las alertas avisan; la decisión es tuya.'
-              : 'Las ventas llegan para contabilizar. Desmarca solo las que no son de la empresa.'}
+            {modoTablaTributaria
+              ? `Columnas tributarias completas de ${nombrePeriodo(periodo)} con totales en soles.`
+              : registro === 'COMPRA'
+                ? 'Decide con el cliente qué compras se contabilizan. Las alertas avisan; la decisión es tuya.'
+                : 'Las ventas llegan para contabilizar. Desmarca solo las que no son de la empresa.'}
             <Ayuda titulo="Cómo se revisa">
               <span><b>Por revisar</b>: todavía nadie decidió. <b>Contabilizada</b>: entra a la declaración. <b>Excluida</b>: no entra; el motivo es obligatorio y se puede revertir.</span>
               <span><b>Eliminar</b> borra el comprobante; vuelve si lo traes otra vez de SIRE. Si no corresponde a la empresa, mejor exclúyelo.</span>
@@ -549,25 +746,33 @@ export function ListaComprobantes() {
             </Ayuda>
           </p>
         </div>
-        <div className="botones">
-          <Link className="boton boton-secundario" to={`/empresas/${id}/comprobantes/${registro === 'COMPRA' ? 'ventas' : 'compras'}`}>Ir a {registro === 'COMPRA' ? 'ventas' : 'compras'}</Link>
-          {puede('comprobantes.exportar') && totalMes > 0 && (
-            <button type="button" className="boton boton-secundario" disabled={exportando} onClick={async () => {
-              setExportando(true);
-              const lista = estado ? ({ POR_REVISAR: 'por_revisar', CONTABILIZADA: 'contabilizadas', EXCLUIDA: 'excluidas' } as Record<string, string>)[estado] : 'todas';
-              try {
-                await descargar(`${base}/exportacion?registro=${registro}${estado ? `&estado=${estado}` : ''}`, `${registro === 'COMPRA' ? 'Compras' : 'Ventas'}_${lista}_${periodo}.xlsx`);
-                avisar({ tipo: 'exito', texto: 'Se descargó el Excel.' });
-              } catch (e) {
-                avisar({ tipo: 'error', texto: (e as Error).message });
-              } finally {
-                setExportando(false);
-              }
-            }}><Icono nombre="descargar" tamano={16} /> {exportando ? 'Preparando…' : `Exportar a Excel${estado ? ` (${nombreEstado(estado).toLowerCase()})` : ''}`}</button>
+        <div className="botones revision-acciones">
+          {modoTablaTributaria ? (
+            <Link className="boton btn-tributaria" to={`/empresas/${id}/comprobantes/${ruta(registro)}`}>
+              <Icono nombre="flechaIzquierda" tamano={15} /> Vista resumida
+            </Link>
+          ) : (
+            <Link
+              className="boton btn-tributaria"
+              to={`/empresas/${id}/comprobantes/${ruta(registro)}/tabla-tributaria`}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <Icono nombre="documento" tamano={16} /> Ver tabla tributaria
+            </Link>
           )}
-          <Link className="boton boton-secundario" to={`/empresas/${id}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Liquidación</Link>
+          <Link className="boton boton-secundario" to={`/empresas/${id}/comprobantes/${registro === 'COMPRA' ? 'ventas' : 'compras'}${modoTablaTributaria ? '/tabla-tributaria' : ''}`}>
+            Ir a {registro === 'COMPRA' ? 'ventas' : 'compras'} <Icono nombre="flechaDerecha" tamano={14} />
+          </Link>
+          {puede('comprobantes.exportar') && totalMes > 0 && (
+            <button type="button" className="boton btn-excel" disabled={exportando} onClick={() => void exportarExcel()}>
+              {exportando ? <span className="girando" aria-hidden="true" /> : <Icono nombre="descargar" tamano={16} />}
+              {exportando ? 'Preparando Excel…' : `Exportar a Excel${estado ? ` (${nombreEstado(estado).toLowerCase()})` : ''}`}
+            </button>
+          )}
+          <Link className="boton btn-liquidacion" to={`/empresas/${id}/liquidacion`}><Icono nombre="calculadora" tamano={16} /> Liquidación</Link>
           {editable && (
-            <button type="button" className="boton boton-secundario" disabled={trabajando} onClick={async () => {
+            <button type="button" className="boton btn-reglas" disabled={trabajando} onClick={async () => {
               try {
                 const r = await api<{ mensaje: string }>('POST', `${base}/alertas/evaluacion`);
                 avisar({ tipo: 'exito', texto: r.mensaje });
@@ -580,33 +785,79 @@ export function ListaComprobantes() {
         </div>
       </div>
 
-      {estadoMes !== undefined && !editable && puede('comprobantes.decidir') && estadoMes !== '' && (
-        <Aviso tipo="info">{estadoMes === 'EN_REVISION_HUMANA' ? 'El mes está en revisión del contador: solo él puede cambiar comprobantes.' : 'El mes ya fue validado o declarado: los comprobantes son de solo lectura.'}</Aviso>
+      {estadoExportacion && (
+        <Aviso
+          tipo={estadoExportacion.tipo}
+          titulo={estadoExportacion.tipo === 'exito' ? 'Exportación completada' : 'No se pudo exportar a Excel'}
+        >
+          {estadoExportacion.mensaje}{' '}
+          {estadoExportacion.tipo === 'error' ? (
+            <button type="button" className="enlace" style={{ margin: 0 }} onClick={() => void exportarExcel()}>
+              Reintentar exportación
+            </button>
+          ) : (
+            <button type="button" className="enlace" style={{ margin: 0 }} onClick={() => setEstadoExportacion(null)}>
+              Cerrar aviso
+            </button>
+          )}
+        </Aviso>
       )}
 
-      <div className="filtros">
-        <div className="pestanas" role="tablist" aria-label="Estado">
+      {motivoSoloLecturaLista && <Aviso tipo="info">{motivoSoloLecturaLista}</Aviso>}
+
+      {mesCerrado ? (
+        <Vacio titulo={`El mes de ${nombrePeriodo(periodo)} no está abierto para esta empresa`}>
+          {puede('datos.obtener')
+            ? 'Abre el mes desde la ficha de la empresa para cargar y revisar comprobantes.'
+            : 'Pide al analista o contador que abra el mes en la ficha de la empresa.'}{' '}
+          <Link to={`/empresas/${id}`}>Ir a la ficha</Link>
+        </Vacio>
+      ) : (
+        <>
+      <div className="revision-tabs-barra">
+        <div
+          className="revision-tabs"
+          role="tablist"
+          aria-label="Estado de revisión"
+          onKeyDown={(e) => navegarPestanas(e, ['', 'POR_REVISAR', 'CONTABILIZADA', 'EXCLUIDA'] as const, estado, (v) => fijar('estado', v))}
+        >
           {['', 'POR_REVISAR', 'CONTABILIZADA', 'EXCLUIDA'].map((e) => (
-            <button key={e} type="button" role="tab" aria-selected={estado === e} onClick={() => fijar('estado', e)}>
-              {e ? nombreEstado(e) : 'Todos'} <span className="contador">{datos ? (e ? conteo(e) : totalMes) : '·'}</span>
+            <button key={e} type="button" role="tab" className="revision-tab" aria-selected={estado === e} onClick={() => fijar('estado', e)}>
+              <span>{e ? nombreEstado(e) : 'Todos'}</span>
+              <span className="revision-tab-contador">{datos ? (e ? conteo(e) : totalMes) : '·'}</span>
             </button>
           ))}
         </div>
-        <label className="buscador">
+      </div>
+
+      <div className="revision-toolbar">
+        <label className="buscador revision-buscador">
           <Icono nombre="buscar" tamano={16} />
           <input ref={busqueda} type="search" placeholder="Buscar serie-número, RUC o nombre" value={buscar} aria-label="Buscar comprobante"
             onChange={(e) => { setBuscar(e.target.value); setPagina(1); }} />
-          <kbd aria-hidden="true">/</kbd>
         </label>
-        <select value={alerta} onChange={(e) => fijar('alerta', e.target.value)} aria-label="Filtrar por alerta" className="filtro-alerta">
+        <select value={alerta} onChange={(e) => fijar('alerta', e.target.value)} aria-label="Filtrar por alerta" className="revision-select">
           <option value="">Todas, con o sin alertas</option>
           <option value="TODAS">Solo con alertas por revisar</option>
           {(['CRITICA', 'ALTA', 'MEDIA', 'INFO'] as const).map((s) => <option key={s} value={s}>Alertas de severidad {NOMBRE_SEVERIDAD[s].toLowerCase()}</option>)}
           {datos?.alertas.map((a) => <option key={a.codigo} value={a.codigo}>{a.nombre} ({a.cantidad})</option>)}
         </select>
-        <button type="button" className="boton boton-secundario" aria-pressed={vistaCompleta} onClick={() => setVistaCompleta(!vistaCompleta)}>
-          {vistaCompleta ? 'Vista resumida' : 'Ver tabla tributaria'}
-        </button>
+        <select value={orden} onChange={(e) => fijar('orden', e.target.value === 'fecha' ? '' : e.target.value)} aria-label="Ordenar comprobantes" className="revision-select">
+          <option value="fecha">Orden: fecha de emisión</option>
+          <option value="total_desc">Orden: mayor importe</option>
+          <option value="total_asc">Orden: menor importe</option>
+          <option value="tercero">Orden: {tercero.toLowerCase()} (A-Z)</option>
+        </select>
+        {modoTablaTributaria && (
+          <button
+            type="button"
+            className="boton boton-secundario"
+            aria-pressed={mostrarColsEmpresa}
+            onClick={() => setMostrarColsEmpresa((v) => !v)}
+          >
+            {mostrarColsEmpresa ? 'Ocultar datos de empresa' : 'Mostrar datos de empresa'}
+          </button>
+        )}
       </div>
 
       {datos && datos.alertas.length > 0 && (
@@ -621,13 +872,36 @@ export function ListaComprobantes() {
         </div>
       )}
 
+      {datos && totalMes > 0 && conteo('POR_REVISAR') === 0 && estadoMes && ESTADOS_EDITABLES.includes(estadoMes) && (
+        <Aviso tipo="info">
+          Todos los comprobantes de {NOMBRE_REGISTRO[registro].toLowerCase()} ya tienen decisión.{' '}
+          <Link to={`/empresas/${id}/liquidacion`}>Ir a la liquidación del FV 621</Link>
+        </Aviso>
+      )}
+
       {error && <Aviso tipo="error">{error}</Aviso>}
       {!datos ? <Cargando /> : datos.filas.length === 0 ? (
         totalMes === 0
-          ? <Vacio titulo="Todavía no hay comprobantes este mes">Vuelve a la ficha de la empresa para traerlos de SIRE o importar el archivo. <Link to={`/empresas/${id}`}>Ir a la ficha</Link></Vacio>
-          : <Vacio icono="buscar" titulo="Ningún comprobante coincide con el filtro">
-              <button type="button" className="enlace" onClick={() => { setBuscar(''); setParametros(new URLSearchParams(), { replace: true }); }}>Quitar filtros</button>
+          ? (
+            <Vacio titulo="Todavía no hay comprobantes este mes">
+              {editable && puede('datos.obtener')
+                ? 'Vuelve a la ficha de la empresa para traerlos de SIRE o importar el archivo.'
+                : 'No hay comprobantes cargados en este mes.'}{' '}
+              <Link to={`/empresas/${id}`}>Ir a la ficha</Link>
             </Vacio>
+          )
+          : estado === 'POR_REVISAR' && !buscar.trim() && !alerta
+            ? (
+              <Vacio icono="check" titulo="No quedan comprobantes por revisar">
+                Todos los comprobantes ya tienen decisión.{' '}
+                <Link to={`/empresas/${id}/liquidacion`}>Ir a la liquidación</Link>
+              </Vacio>
+            )
+            : (
+              <Vacio icono="buscar" titulo="Ningún comprobante coincide con el filtro">
+                <button type="button" className="enlace" onClick={() => { setBuscar(''); setParametros(new URLSearchParams(), { replace: true }); }}>Quitar filtros</button>
+              </Vacio>
+            )
       ) : (
         <>
           {editable && seleccion.size === 0 && registro === 'VENTA' && conteo('POR_REVISAR') > 0 && (
@@ -635,98 +909,151 @@ export function ListaComprobantes() {
           )}
           <div className="revision-distribucion">
           <div className="revision-listado">
-          {!vistaCompleta ? (
+          {!modoTablaTributaria ? (
             <div className="tabla-contenedor revision-tabla">
-              <table className="tabla">
+              <table className="tabla tabla-adaptable">
                 <caption className="oculto">{NOMBRE_REGISTRO[registro]} de {nombrePeriodo(periodo)}</caption>
                 <thead><tr>
                   <th>{editable && <input type="checkbox" checked={todaLaPagina} onChange={alternarPagina} aria-label="Marcar todos los de esta página" />}</th>
                   <th>Documento</th><th>{tercero}</th><th>Total</th><th>Alertas</th><th>Estado</th>
                 </tr></thead>
                 <tbody>{filas.map((f) => (
-                  <tr key={f.id} className={detalle === f.id ? 'revision-fila-activa' : ''}>
-                    <td>{editable && <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => alternar(f.id)} aria-label={`Marcar ${f.serie}-${f.numero}`} />}</td>
-                    <td><button type="button" className="revision-documento" onClick={() => setDetalle(f.id)} aria-label={`Ver comprobante ${f.serie}-${f.numero}`}>
+                  <tr
+                    key={f.id}
+                    className={`fila-clic${detalle === f.id ? ' revision-fila-activa' : ''}`}
+                    onClick={() => setDetalle(f.id)}
+                  >
+                    <td data-etiqueta="Seleccionar" onClick={(e) => e.stopPropagation()}>
+                      {editable && <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => alternar(f.id)} aria-label={`Marcar ${f.serie}-${f.numero}`} />}
+                    </td>
+                    <td data-principal="true"><button type="button" data-doc-id={f.id} className="revision-documento" onClick={(e) => { e.stopPropagation(); setDetalle(f.id); }} aria-label={`Ver comprobante ${f.serie}-${f.numero}`}>
                       <strong>{f.serie}-{f.numero}</strong><small>{f.tipoNombre ?? f.tipo}</small>
                       {f.modifica && <small className={f.modifica.enSistema ? 'revision-secundario' : 'texto-alerta'}>Modifica a {f.modifica.documento}{!f.modifica.enSistema && ' (no está cargado)'}</small>}
                     </button></td>
-                    <td><strong>{f.razonSocial || 'Sin identificar'}</strong>{!sinDocumento(f.nroDoc) && <small className="revision-secundario">RUC {f.nroDoc}</small>}</td>
-                    <td className="nowrap">{f.sire['Moneda'] || 'PEN'} {f.sire['Total CP'] || '0.00'}</td>
-                    <td><ChipsAlertas alertas={f.alertas} compacto /></td>
-                    <td><Insignia estado={f.estado} texto={nombreEstado(f.estado)} />{f.motivoExclusion && <div className="motivo">{f.motivoExclusion}</div>}</td>
+                    <td data-etiqueta={tercero}>
+                      <strong>{nombreTercero(f)}</strong>
+                      {!sinDocumento(f.nroDoc)
+                        ? <small className="revision-secundario">RUC {f.nroDoc}</small>
+                        : esImportacionSinTercero(f)
+                          ? <small className="revision-secundario">SUNAT no incluye RUC nacional en tipo {f.tipo}</small>
+                          : null}
+                    </td>
+                    <td data-etiqueta="Total" className="nowrap num">{formatoMoneda(f.sire['Total CP'], f.sire['Moneda'])}</td>
+                    <td data-etiqueta="Alertas"><ChipsAlertas alertas={f.alertas} compacto /></td>
+                    <td data-etiqueta="Estado"><Insignia estado={f.estado} texto={nombreEstado(f.estado)} />{f.motivoExclusion && <div className="motivo">{f.motivoExclusion}</div>}</td>
                   </tr>
                 ))}</tbody>
               </table>
             </div>
-          ) : <div className="tabla-contenedor">
-            <table className="tabla tabla-sire">
-              <caption className="oculto">{NOMBRE_REGISTRO[registro]} de {nombrePeriodo(periodo)}</caption>
-              <thead>
-                <tr>
-                  <th className="fija fija-n">#</th>
-                  <th className="fija fija-sel">
-                    {editable && <input type="checkbox" checked={todaLaPagina} onChange={alternarPagina} aria-label="Marcar todos los de esta página" />}
-                  </th>
-                  <th className="fija fija-tipo">Tipo de documento</th>
-                  <th className="fija fija-doc">Documento</th>
-                  <th className="fija fija-tercero">{tercero}</th>
-                  <th>Alertas</th>
-                  <th>Estado</th>
-                  <th>Origen</th>
-                  {datos.columnas.map((c) => <th key={c.clave} className={c.importe ? 'num' : undefined}>{c.nombre}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {datos.filas.map((f, i) => (
-                  <tr key={f.id} className={`fila-clic${seleccion.has(f.id) ? ' fila-marcada' : ''}`} onClick={() => setDetalle(f.id)}>
-                    <td className="fija fija-n num texto-suave">{(pagina - 1) * POR_PAGINA + i + 1}</td>
-                    <td className="fija fija-sel" onClick={(e) => e.stopPropagation()}>
-                      {editable && <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => alternar(f.id)} aria-label={`Marcar ${f.serie}-${f.numero}`} />}
-                    </td>
-                    <td className="fija fija-tipo">
-                      <strong className="mono">{f.tipo}</strong>
-                      {f.tipoNombre && <small className="texto-suave bloque recorte" title={f.tipoNombre}>{f.tipoNombre}</small>}
-                    </td>
-                    <td className="fija fija-doc mono"><span className="bloque">{f.serie}</span><span className="bloque">{f.numero}</span></td>
-                    <td className="fija fija-tercero">
-                      {!sinDocumento(f.nroDoc) && <span className="bloque mono">{f.nroDoc}</span>}
-                      <span className="bloque recorte" title={f.razonSocial ?? undefined}>{f.razonSocial || 'Sin identificar'}</span>
-                    </td>
-                    <td className="celda-alertas"><ChipsAlertas alertas={f.alertas} compacto /></td>
-                    <td><Insignia estado={f.estado} texto={nombreEstado(f.estado)} />{f.motivoExclusion && <div className="motivo recorte" title={f.motivoExclusion}>{f.motivoExclusion}</div>}</td>
-                    <td className="nowrap">{ORIGEN[f.origen]}</td>
-                    {datos.columnas.map((c) => (
-                      <td key={c.clave} className={c.importe ? 'num' : 'nowrap'}>{c.importe ? soles(Number(f.sire[c.clave] || 0)) : f.sire[c.clave]}</td>
+          ) : (() => {
+            const COLS_EMPRESA = new Set(['RUC', 'Ruc', 'Apellidos y Nombres o Razón social', 'Razon Social', 'Periodo']);
+            const colsVisibles = mostrarColsEmpresa
+              ? datos.columnas
+              : datos.columnas.filter((c) => !COLS_EMPRESA.has(c.clave));
+            return (
+              <div className="tabla-contenedor tabla-sire-contenedor">
+                <table className="tabla tabla-sire">
+                  <caption className="oculto">{NOMBRE_REGISTRO[registro]} de {nombrePeriodo(periodo)}</caption>
+                  <thead>
+                    <tr>
+                      <th className="fija fija-n">#</th>
+                      <th className="fija fija-sel">
+                        {editable && <input type="checkbox" checked={todaLaPagina} onChange={alternarPagina} aria-label="Marcar todos los de esta página" />}
+                      </th>
+                      <th className="fija fija-doc">Documento</th>
+                      <th className="fija fija-tercero">{tercero}</th>
+                      <th>Estado</th>
+                      <th>Alertas</th>
+                      <th>Origen</th>
+                      {colsVisibles.map((c) => <th key={c.clave} className={c.importe ? 'num nowrap' : 'nowrap'}>{c.nombre}</th>)}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {datos.filas.map((f, i) => (
+                      <tr key={f.id} className={`fila-clic${seleccion.has(f.id) ? ' fila-marcada' : ''}${detalle === f.id ? ' revision-fila-activa' : ''}`} onClick={() => setDetalle(f.id)}>
+                        <td className="fija fija-n num texto-suave">{(pagina - 1) * porPagina + i + 1}</td>
+                        <td className="fija fija-sel" onClick={(e) => e.stopPropagation()}>
+                          {editable && <input type="checkbox" checked={seleccion.has(f.id)} onChange={() => alternar(f.id)} aria-label={`Marcar ${f.serie}-${f.numero}`} />}
+                        </td>
+                        <td className="fija fija-doc">
+                          <div className="fija-doc-inner">
+                            <button type="button" data-doc-id={f.id} className="revision-documento" onClick={(e) => { e.stopPropagation(); setDetalle(f.id); }}>
+                              <strong className="mono recorte bloque">{f.serie}-{f.numero}</strong>
+                              <small className="recorte bloque" title={f.tipoNombre ?? f.tipo}>{f.tipo}{f.tipoNombre ? ` · ${f.tipoNombre}` : ''}</small>
+                            </button>
+                          </div>
+                        </td>
+                        <td className="fija fija-tercero">
+                          <div className="fija-tercero-inner">
+                            <span className="bloque recorte" style={{ fontWeight: 600 }} title={nombreTercero(f)}>{nombreTercero(f)}</span>
+                            {!sinDocumento(f.nroDoc)
+                              ? <small className="bloque mono texto-suave recorte">{f.nroDoc}</small>
+                              : esImportacionSinTercero(f)
+                                ? <small className="bloque texto-suave recorte">Importación tipo {f.tipo}</small>
+                                : null}
+                          </div>
+                        </td>
+                        <td className="nowrap"><Insignia estado={f.estado} texto={nombreEstado(f.estado)} />{f.motivoExclusion && <div className="motivo recorte" title={f.motivoExclusion}>{f.motivoExclusion}</div>}</td>
+                        <td className="celda-alertas nowrap">
+                          {f.alertas.length === 0 ? <span className="texto-suave">—</span> : (
+                            <span className="chips-alerta chips-una-linea" title={f.alertas.map((a) => `${a.nombre}: ${a.mensaje}`).join('\n')}>
+                              <span className={`chip-alerta chip-${f.alertas[0].severidad.toLowerCase()}`}>
+                                <Icono nombre={ICONO_SEVERIDAD[f.alertas[0].severidad]} tamano={13} /> {f.alertas[0].nombre}
+                              </span>
+                              {f.alertas.length > 1 && <span className="chip-mas">+{f.alertas.length - 1}</span>}
+                            </span>
+                          )}
+                        </td>
+                        <td className="nowrap texto-suave">{ORIGEN[f.origen]}</td>
+                        {colsVisibles.map((c) => (
+                          <td key={c.clave} className={c.importe ? 'num nowrap' : 'nowrap'}>{c.importe ? soles(Number(f.sire[c.clave] || 0)) : (f.sire[c.clave] || '—')}</td>
+                        ))}
+                      </tr>
                     ))}
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <td colSpan={5} className="fija fija-pie">{etiquetaTotales(estado, datos.totales.cantidad)}</td>
-                  <td />
-                  <td />
-                  <td />
-                  {datos.columnas.map((c) => (
-                    <td key={c.clave} className="num">{c.clave in datos.totales.importes ? soles(datos.totales.importes[c.clave]) : ''}</td>
-                  ))}
-                </tr>
-              </tfoot>
-            </table>
-          </div>}
-          <div className="paginacion">
-            <button type="button" className="boton boton-secundario" disabled={pagina <= 1} onClick={() => setPagina(pagina - 1)}>Anterior</button>
-            <span>{(pagina - 1) * POR_PAGINA + 1}–{Math.min(pagina * POR_PAGINA, datos.totalFilas)} de {datos.totalFilas} · Página {pagina} de {paginas}</span>
-            <button type="button" className="boton boton-secundario" disabled={pagina >= paginas} onClick={() => setPagina(pagina + 1)}>Siguiente</button>
-          </div>
+                  </tbody>
+                  <tfoot>
+                    <tr>
+                      <td colSpan={4} className="fija fija-pie">
+                        <div className="fija-pie-texto" title={etiquetaTotales(estado, datos.totales.cantidad)}>
+                          {etiquetaTotales(estado, datos.totales.cantidad)}
+                        </div>
+                      </td>
+                      <td />
+                      <td />
+                      <td />
+                      {colsVisibles.map((c) => (
+                        <td key={c.clave} className="num nowrap">{c.clave in datos.totales.importes ? soles(datos.totales.importes[c.clave]) : ''}</td>
+                      ))}
+                    </tr>
+                  </tfoot>
+                </table>
+              </div>
+            );
+          })()}
+          <PaginacionTabla
+            pagina={pagina}
+            totalPaginas={paginas}
+            totalFilas={datos.totalFilas}
+            porPagina={porPagina}
+            opciones={[10, 20, 25]}
+            onCambiarPagina={setPagina}
+            onCambiarPorPagina={setPorPagina}
+          />
           </div>
           {detalle && (
-            <FichaComprobante key={detalle} ruta={`${base}/comprobantes/${detalle}`} editable={!!editable} registro={registro} onCerrar={() => setDetalle(null)}
-              onDecidir={async (nuevo) => { if (await decidir([detalle], nuevo)) setDetalle(null); }}
-              onExcluir={() => setDialogo({ tipo: 'excluir', ids: [detalle] })}
-              onEliminar={() => setDialogo({ tipo: 'eliminar', ids: [detalle] })} />
+            <>
+              <div className="revision-ficha-fondo" onClick={() => cerrarDetalle(detalle)} aria-hidden="true" />
+              <FichaComprobante key={detalle} ruta={`${base}/comprobantes/${detalle}`} editable={!!editable} registro={registro}
+                botonExcluirRef={botonExcluirFichaRef}
+                onCerrar={() => cerrarDetalle(detalle)}
+                onDecidir={async (nuevo) => { if (await decidir([detalle], nuevo)) cerrarDetalle(detalle); }}
+                onExcluir={() => setDialogo({ tipo: 'excluir', ids: [detalle], desdeFicha: true })}
+                onEliminar={() => setDialogo({ tipo: 'eliminar', ids: [detalle] })} />
+            </>
           )}
           </div>
+        </>
+      )}
         </>
       )}
 
@@ -746,13 +1073,23 @@ export function ListaComprobantes() {
       )}
 
       {dialogo?.tipo === 'excluir' && (
-        <Excluir registro={registro} cantidad={dialogo.ids.length} onCerrar={() => setDialogo(null)}
+        <Excluir
+          registro={registro}
+          cantidad={dialogo.ids.length}
+          onCerrar={() => {
+            const volverAFicha = dialogo.desdeFicha;
+            setDialogo(null);
+            if (volverAFicha) {
+              window.setTimeout(() => botonExcluirFichaRef.current?.focus(), 20);
+            }
+          }}
           onConfirmar={async (motivo) => {
             if (await decidir(dialogo.ids, 'EXCLUIDA', motivo)) {
               setDialogo(null);
-              setDetalle(null);
+              cerrarDetalle(detalle);
             }
-          }} />
+          }}
+        />
       )}
       {dialogo?.tipo === 'eliminar' && (
         <Eliminar base={base} ids={dialogo.ids} filas={dialogo.ids.map((x) => filasPorId.get(x)).filter((x): x is Fila => !!x)}
@@ -772,26 +1109,39 @@ export function ListaComprobantes() {
 function Excluir({ registro, cantidad, onCerrar, onConfirmar }: { registro: Registro; cantidad: number; onCerrar: () => void; onConfirmar: (motivo: string) => Promise<void> }) {
   const [motivo, setMotivo] = useState('');
   const [enviando, setEnviando] = useState(false);
+  const motivoValido = motivo.trim().length >= 3;
   return (
-    <Modal titulo={cantidad === 1 ? 'Excluir comprobante' : `Excluir ${cantidad} comprobantes`} onCerrar={onCerrar}>
+    <Modal titulo={cantidad === 1 ? 'Excluir comprobante' : `Excluir ${cantidad} comprobantes`} onCerrar={onCerrar} confirmarDescarte={Boolean(motivo.trim())}>
       <form onSubmit={async (e) => {
         e.preventDefault();
+        if (!motivoValido) return;
         setEnviando(true);
         await onConfirmar(motivo.trim());
         setEnviando(false);
       }}>
         <p>{registro === 'COMPRA' ? 'No entrará a la declaración.' : 'La venta no entrará a la declaración.'} Puedes revertirlo cuando quieras.</p>
         <div className="motivos" role="group" aria-label="Motivos frecuentes">
-          {MOTIVOS_EXCLUSION[registro].map((m) => (
-            <button key={m} type="button" className={`chip${motivo === m ? ' activo' : ''}`} aria-pressed={motivo === m} onClick={() => setMotivo(m)}>{m}</button>
-          ))}
+          {MOTIVOS_EXCLUSION[registro].map((m) => {
+            const seleccionado = motivo === m;
+            return (
+              <button
+                key={m}
+                type="button"
+                className={`chip${seleccionado ? ' activo' : ''}`}
+                aria-pressed={seleccionado}
+                onClick={() => setMotivo(m)}
+              >
+                {seleccionado && <Icono nombre="check" tamano={14} />} {m}
+              </button>
+            );
+          })}
         </div>
-        <Campo etiqueta="Motivo" ayuda="Elige uno de arriba o escribe el tuyo. Queda en la bitácora.">
-          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={300} rows={2} required autoFocus />
+        <Campo etiqueta="Motivo" ayuda="Elige uno de arriba o escribe el tuyo (mínimo 3 caracteres). Queda en la bitácora.">
+          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} maxLength={300} rows={2} required />
         </Campo>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || motivo.trim().length < 3}>{enviando ? 'Excluyendo…' : 'Excluir'}</button>
+          <button className="boton" disabled={enviando || !motivoValido}>{enviando ? 'Excluyendo…' : 'Excluir'}</button>
         </div>
       </form>
     </Modal>
@@ -814,7 +1164,7 @@ function Eliminar({ base, ids, filas, onCerrar, onListo }: { base: string; ids: 
         </Aviso>
         {filas.length > 0 && (
           <ul className="lista-breve">
-            {filas.slice(0, 5).map((f) => <li key={f.id} className="mono">{f.serie}-{f.numero} · {f.razonSocial ?? f.nroDoc} · {f.sire['Total CP']}</li>)}
+            {filas.slice(0, 5).map((f) => <li key={f.id} className="mono">{f.serie}-{f.numero} · {f.razonSocial ?? f.nroDoc} · {formatoMoneda(f.sire['Total CP'], f.sire['Moneda'])}</li>)}
             {ids.length > 5 && <li className="texto-suave">y {ids.length - 5} más</li>}
           </ul>
         )}
@@ -873,8 +1223,8 @@ const ETIQUETAS: Array<[string, string, Registro | null]> = [
 ];
 
 /** Ficha del comprobante: alertas, decisión, lo que usa el flujo RER y, aparte, la fila completa tal como vino de SIRE. */
-function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDecidir, onExcluir, onEliminar }: {
-  ruta: string; editable: boolean; registro: Registro; onCerrar: () => void;
+function FichaComprobante({ ruta: rutaFicha, editable, registro, botonExcluirRef, onCerrar, onDecidir, onExcluir, onEliminar }: {
+  ruta: string; editable: boolean; registro: Registro; botonExcluirRef: React.RefObject<HTMLButtonElement>; onCerrar: () => void;
   onDecidir: (estado: EstadoRevision) => void; onExcluir: () => void; onEliminar: () => void;
 }) {
   const [f, setF] = useState<Ficha | null>(null);
@@ -891,11 +1241,12 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
       </div>
       {!f ? <Cargando /> : (
         <>
-          <nav className="revision-ficha-pestanas" aria-label="Detalles del comprobante">
-            {([['resumen', 'Resumen'], ['tributos', 'Tributos'], ['origen', 'Origen']] as const).map(([id, texto]) => (
-              <button type="button" key={id} aria-current={seccion === id ? 'page' : undefined} onClick={() => setSeccion(id)}>{texto}</button>
+          <div className="revision-ficha-pestanas" role="tablist" aria-label="Detalles del comprobante"
+            onKeyDown={(e) => navegarPestanas(e, ['resumen', 'tributos', 'origen'] as const, seccion, setSeccion)}>
+            {([['resumen', 'Resumen'], ['tributos', 'Tributos'], ['origen', 'Origen']] as const).map(([idTab, texto]) => (
+              <button type="button" role="tab" key={idTab} aria-selected={seccion === idTab} aria-current={seccion === idTab ? 'page' : undefined} onClick={() => setSeccion(idTab)}>{texto}</button>
             ))}
-          </nav>
+          </div>
           <div hidden={seccion !== 'resumen'}>
           {f.alertas.length > 0 && (
             <ul className="alertas-ficha">
@@ -905,7 +1256,10 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
                   <div>
                     <strong>{a.nombre}</strong> <span className="texto-suave">· {NOMBRE_SEVERIDAD[a.severidad]} · regla v{a.version}</span>
                     <div>{a.mensaje}</div>
-                    {a.descripcion && <small className="texto-suave">{a.descripcion}</small>}
+                    {a.descripcion && <small className="texto-suave bloque">{a.descripcion}</small>}
+                    <small className="bloque" style={{ marginTop: 4 }}>
+                      <strong>Qué revisar:</strong> {GUIA_ALERTA[a.codigo] ?? 'Verifica el sustento del comprobante con el cliente antes de decidir si se contabiliza o excluye.'}
+                    </small>
                   </div>
                 </li>
               ))}
@@ -921,7 +1275,7 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
             {editable && (
               <div className="botones">
                 {f.estado !== 'CONTABILIZADA' && <button type="button" className="boton" onClick={() => onDecidir('CONTABILIZADA')}><Icono nombre="check" tamano={16} /> Contabilizar</button>}
-                {f.estado !== 'EXCLUIDA' && <button type="button" className="boton boton-secundario" onClick={onExcluir}><Icono nombre="excluir" tamano={16} /> Excluir</button>}
+                {f.estado !== 'EXCLUIDA' && <button ref={botonExcluirRef} type="button" className="boton boton-secundario" onClick={onExcluir}><Icono nombre="excluir" tamano={16} /> Excluir</button>}
                 {registro === 'COMPRA' && f.estado !== 'POR_REVISAR' && <button type="button" className="boton boton-secundario" onClick={() => onDecidir('POR_REVISAR')}><Icono nombre="deshacer" tamano={16} /> Por revisar</button>}
                 <button type="button" className="boton boton-peligro-suave" onClick={onEliminar}><Icono nombre="papelera" tamano={16} /> Eliminar</button>
               </div>
@@ -954,7 +1308,7 @@ function FichaComprobante({ ruta: rutaFicha, editable, registro, onCerrar, onDec
             <div className="revision-origen">
             <table className="tabla tabla-compacta">
               <tbody>
-                {Object.entries(f.datosOrigen).filter(([, v]) => v !== '').map(([k, v]) => <tr key={k}><td>{k}</td><td className="mono">{v}</td></tr>)}
+                {Object.entries(f.datosOrigen).filter(([, v]) => v !== '').map(([k, v]) => <tr key={k}><td>{etiquetaOrigenSire(k)}</td><td className="mono">{v}</td></tr>)}
               </tbody>
             </table>
             </div>

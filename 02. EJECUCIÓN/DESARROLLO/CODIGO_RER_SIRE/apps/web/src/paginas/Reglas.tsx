@@ -1,12 +1,18 @@
-import { esquemaProveedorObservado, NOMBRE_SEVERIDAD, SEVERIDADES, type Severidad } from '@rer/compartido';
+import { esquemaProveedorObservado, NOMBRE_SEVERIDAD, revisarTexto, rucValido, SEVERIDADES, type Severidad } from '@rer/compartido';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../api';
 import { useAvisos } from '../componentes/avisos';
 import { Icono } from '../componentes/iconos';
-import { Aviso, Ayuda, Campo, Cargando, Insignia, Modal, useEnvio, Vacio } from '../componentes/ui';
-import { fechaHora } from '../formato';
+import { Aviso, Ayuda, Campo, Cargando, Modal, useEnvio, Vacio } from '../componentes/ui';
+import { fechaHora, normalizarTexto, useTitulo } from '../formato';
 import { useSesion } from '../sesion';
 import './reglas.css';
+
+const etiquetaCondicion = (c: string) => {
+  const limpio = c.trim();
+  if (!limpio) return limpio;
+  return limpio.charAt(0).toLocaleUpperCase('es-PE') + limpio.slice(1).toLocaleLowerCase('es-PE');
+};
 
 interface Version {
   id: string;
@@ -59,6 +65,22 @@ function textoParametros(p: Record<string, number | string[]>) {
   return partes.length ? partes.join(' · ') : 'Sin parámetros';
 }
 
+const ICONO_SEV: Record<Severidad, 'alerta' | 'info'> = {
+  CRITICA: 'alerta',
+  ALTA: 'alerta',
+  MEDIA: 'alerta',
+  INFO: 'info',
+};
+
+function BadgeSeveridad({ severidad }: { severidad: Severidad }) {
+  return (
+    <span className={`shadcn-badge shadcn-badge-sev-${severidad.toLowerCase()}`}>
+      <Icono nombre={ICONO_SEV[severidad]} tamano={13} />
+      <span>{NOMBRE_SEVERIDAD[severidad]}</span>
+    </span>
+  );
+}
+
 /** A14 · Reglas del estudio: todos las consultan; el administrador o el contador proponen cambios y el contador los aprueba. */
 export function Reglas() {
   const { puede } = useSesion();
@@ -72,6 +94,8 @@ export function Reglas() {
   const [buscar, setBuscar] = useState('');
   const [registro, setRegistro] = useState('TODAS');
   const [severidad, setSeveridad] = useState('TODAS');
+
+  useTitulo('Reglas');
 
   const cargar = useCallback(async () => {
     try {
@@ -100,8 +124,8 @@ export function Reglas() {
   };
   const propuestas = grupos?.filter((g) => g.propuesta) ?? [];
   const filtradas = grupos?.filter(({ vigente: v }) => {
-    const termino = buscar.trim().toLocaleLowerCase('es-PE');
-    return (!termino || `${v.nombre} ${v.descripcion} ${v.codigo}`.toLocaleLowerCase('es-PE').includes(termino))
+    const termino = normalizarTexto(buscar);
+    return (!termino || normalizarTexto(`${v.nombre} ${v.descripcion} ${v.codigo}`).includes(termino))
       && (registro === 'TODAS' || v.registro === registro || v.registro === 'AMBOS')
       && (severidad === 'TODAS' || v.severidad === severidad);
   }).sort((a, b) => ORDEN[a.vigente.severidad] - ORDEN[b.vigente.severidad] || a.vigente.nombre.localeCompare(b.vigente.nombre));
@@ -113,14 +137,17 @@ export function Reglas() {
           <h1>Reglas</h1>
           <p className="texto-suave">Revisa los criterios que generan alertas en los comprobantes.</p>
         </div>
-        <Ayuda titulo="Versiones">
+        <Ayuda titulo="Versiones" etiqueta="Ayuda">
           <span>Cada cambio crea una versión nueva con su motivo. El contador la aprueba y desde ese momento es la vigente; la anterior queda en el historial con su fecha de fin.</span>
           <span>Las alertas se recalculan en la próxima carga o con «Aplicar reglas» en la lista de cada mes, y muestran la versión que las generó.</span>
         </Ayuda>
       </div>
-      <p className="reglas-nota"><Icono nombre="info" /> Las reglas generan alertas sin modificar el estado del comprobante.</p>
+      <div className="reglas-alerta-shadcn" role="note">
+        <Icono nombre="info" tamano={16} />
+        <span>Las reglas generan alertas sin modificar el estado del comprobante.</span>
+      </div>
       <div className="reglas-filtros">
-        <div className="buscador reglas-buscador"><Icono nombre="buscar" /><input type="search" aria-label="Buscar regla" placeholder="Buscar regla" value={buscar} onChange={(e) => setBuscar(e.target.value)} /></div>
+        <div className="buscador reglas-buscador"><Icono nombre="buscar" /><input type="search" aria-label="Buscar regla" placeholder="Buscar regla..." value={buscar} onChange={(e) => setBuscar(e.target.value)} /></div>
         <select aria-label="Filtrar por aplicación" value={registro} onChange={(e) => setRegistro(e.target.value)}>
           <option value="TODAS">Aplicación: Todas</option><option value="COMPRA">Compras</option><option value="VENTA">Ventas</option>
         </select>
@@ -141,10 +168,17 @@ export function Reglas() {
           <button type="button" className="enlace" onClick={() => { setBuscar(''); setRegistro('TODAS'); setSeveridad('TODAS'); }}>Limpiar filtros</button>
         </div>
       ) : (
-        <div className="tabla-contenedor reglas-tabla">
-          <table className="tabla">
+        <div className="shadcn-table-card reglas-tabla">
+          <table className="tabla tabla-adaptable shadcn-table">
             <thead>
-              <tr><th>Regla</th><th>Aplica a</th><th>Severidad</th><th>Parámetros</th><th>Versión vigente</th><th /></tr>
+              <tr>
+                <th>Regla</th>
+                <th>Aplica a</th>
+                <th>Severidad</th>
+                <th>Parámetros</th>
+                <th>Versión vigente</th>
+                <th className="col-acciones-hd">{puede('reglas.configurar') ? 'Acciones' : ''}</th>
+              </tr>
             </thead>
             <tbody>
               {filtradas?.map((g) => (
@@ -152,10 +186,15 @@ export function Reglas() {
                   onEditar={() => setEditar(g.vigente)} onAprobar={() => aprobar(g.propuesta!)} onRechazar={() => setRechazar(g.propuesta!)} />
               ))}
             </tbody>
+            <tfoot>
+              <tr className="shadcn-table-footer">
+                <td colSpan={4}>Selecciona una versión para consultar su fecha de vigencia.</td>
+                <td colSpan={2} className="shadcn-footer-conteo">Mostrando <strong>{filtradas?.length}</strong> de <strong>{grupos.length}</strong> reglas</td>
+              </tr>
+            </tfoot>
           </table>
         </div>
       )}
-      {grupos && <p className="reglas-pie">Selecciona una versión para consultar su vigencia. Mostrando {filtradas?.length} de {grupos.length} reglas.</p>}
 
       <section className="tarjeta seccion reglas-proveedores" aria-labelledby="titulo-proveedores">
         <div className="encabezado">
@@ -168,18 +207,19 @@ export function Reglas() {
         {!observados ? <Cargando /> : observados.length === 0 ? (
           <Vacio icono="empresas" titulo="No hay proveedores observados">Cuando la consulta RUC de SUNAT muestre un proveedor como No Habido, agrégalo aquí.</Vacio>
         ) : (
-          <div className="tabla-contenedor reglas-proveedores-tabla"><table className="tabla tabla-compacta">
-            <thead><tr><th>RUC</th><th>Condición</th><th>Fuente</th><th>Registrado</th><th /></tr></thead>
+          <div className="shadcn-table-card reglas-proveedores-tabla"><table className="tabla tabla-compacta tabla-adaptable shadcn-table">
+            <thead><tr><th>RUC</th><th>Condición</th><th>Fuente</th><th>Registrado</th><th className="col-acciones-hd">{puede('reglas.configurar') ? 'Acciones' : ''}</th></tr></thead>
             <tbody>
               {observados.map((o) => (
                 <tr key={o.ruc}>
-                  <td className="mono">{o.ruc}</td>
-                  <td><Insignia estado="CRITICA" texto={o.condicion} /></td>
-                  <td>{o.fuente}</td>
-                  <td>{o.registradoPor} · {fechaHora(o.registradoEn)}</td>
-                  <td className="acciones-fila">
+                  <td className="mono" data-principal="true">{o.ruc}</td>
+                  <td data-etiqueta="Condición"><span className="shadcn-badge shadcn-badge-sev-critica"><Icono nombre="alerta" tamano={13} /><span>{etiquetaCondicion(o.condicion)}</span></span></td>
+                  <td data-etiqueta="Fuente">{o.fuente}</td>
+                  <td data-etiqueta="Registrado">{o.registradoPor} · {fechaHora(o.registradoEn)}</td>
+                  <td className="celda-acciones" data-etiqueta="Acciones">
+                    <div className="acciones-fila">
                     {puede('reglas.configurar') && (
-                      <button type="button" className="enlace" onClick={async () => {
+                      <button type="button" className="shadcn-btn-outline shadcn-btn-danger" onClick={async () => {
                         try {
                           listo((await api<{ mensaje: string }>('DELETE', `/reglas/proveedores-observados/${o.ruc}`)).mensaje);
                         } catch (e) {
@@ -187,6 +227,7 @@ export function Reglas() {
                         }
                       }}>Retirar</button>
                     )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -210,7 +251,7 @@ function ReglaFila({ g, puedeConfigurar, puedeAprobar, onEditar, onAprobar, onRe
   return (
     <>
       <tr className={v.activa ? undefined : 'fila-apagada'}>
-        <td className="col-regla">
+        <td className="col-regla" data-principal="true">
           <strong>{v.nombre}</strong>{!v.activa && <span className="etiqueta-yo">desactivada</span>}
           <div className="motivo">{v.descripcion}</div>
           {g.historial.length > 0 && (
@@ -228,11 +269,24 @@ function ReglaFila({ g, puedeConfigurar, puedeAprobar, onEditar, onAprobar, onRe
             </details>
           )}
         </td>
-        <td>{REGISTRO[v.registro]}</td>
-        <td><Insignia estado={v.severidad} texto={NOMBRE_SEVERIDAD[v.severidad]} /></td>
-        <td className="texto-suave">{textoParametros(v.parametros)}</td>
-        <td><details className="regla-version"><summary>v{v.version}</summary><div className="motivo">Vigente desde {fechaHora(v.vigenteDesde)}</div></details></td>
-        <td className="acciones-fila">{puedeConfigurar && !p && <button type="button" className="enlace" onClick={onEditar}>Proponer cambio</button>}</td>
+        <td data-etiqueta="Aplica a">
+          <span className="shadcn-badge shadcn-badge-scope">{REGISTRO[v.registro]}</span>
+        </td>
+        <td data-etiqueta="Severidad"><BadgeSeveridad severidad={v.severidad} /></td>
+        <td className="texto-suave col-parametros" data-etiqueta="Parámetros">{textoParametros(v.parametros)}</td>
+        <td data-etiqueta="Versión vigente">
+          <details className="regla-version">
+            <summary><span className="shadcn-badge shadcn-badge-version">v{v.version}</span></summary>
+            <div className="motivo">Vigente desde {fechaHora(v.vigenteDesde)}</div>
+          </details>
+        </td>
+        <td className="celda-acciones" data-etiqueta="Acciones">
+          <div className="acciones-fila">
+            {puedeConfigurar && !p && (
+              <button type="button" className="shadcn-btn-outline" onClick={onEditar}>Proponer cambio</button>
+            )}
+          </div>
+        </td>
       </tr>
       {p && (
         <tr className="fila-propuesta">
@@ -265,13 +319,16 @@ function ProponerVersion({ v, onCerrar, onListo }: { v: Version; onCerrar: () =>
   );
   const [motivo, setMotivo] = useState('');
   const { enviando, error, enviar } = useEnvio();
+  const motivoLimpio = motivo.trim();
+  const motivoError = motivoLimpio ? revisarTexto(motivo) ?? undefined : undefined;
   const convertir = () => Object.fromEntries(Object.entries(parametros).map(([k, x]) => [
     k, Array.isArray(v.parametros[k]) ? x.split(',').map((s) => s.trim()).filter(Boolean) : Number(x.replace(',', '.')),
   ]));
   return (
-    <Modal titulo={`Proponer cambio · ${v.nombre}`} onCerrar={onCerrar}>
+    <Modal titulo={`Proponer cambio · ${v.nombre}`} onCerrar={onCerrar} confirmarDescarte={Boolean(motivoLimpio)}>
       <form onSubmit={async (e) => {
         e.preventDefault();
+        if (motivoLimpio.length < 5 || motivoError) return;
         const r = await enviar(() => api<{ mensaje: string }>('POST', `/reglas/${v.codigo}/versiones`, { severidad, activa, parametros: convertir(), motivo }));
         if (r) onListo(r.mensaje);
       }}>
@@ -290,12 +347,12 @@ function ProponerVersion({ v, onCerrar, onListo }: { v: Version; onCerrar: () =>
             <input value={parametros[k]} inputMode={Array.isArray(v.parametros[k]) ? 'text' : 'decimal'} onChange={(e) => setParametros({ ...parametros, [k]: e.target.value })} required />
           </Campo>
         ))}
-        <Campo etiqueta="Motivo del cambio" ayuda="Queda en la versión y en la bitácora.">
+        <Campo etiqueta="Motivo del cambio" ayuda={`Mínimo 5 caracteres (${motivoLimpio.length}/500). Queda en la versión y en la bitácora.`} error={motivoError}>
           <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} maxLength={500} required />
         </Campo>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || motivo.trim().length < 5}>Proponer</button>
+          <button className="boton" disabled={enviando || motivoLimpio.length < 5 || !!motivoError}>Proponer</button>
         </div>
       </form>
     </Modal>
@@ -305,18 +362,23 @@ function ProponerVersion({ v, onCerrar, onListo }: { v: Version; onCerrar: () =>
 function RechazarVersion({ v, onCerrar, onListo }: { v: Version; onCerrar: () => void; onListo: (t: string) => void }) {
   const [motivo, setMotivo] = useState('');
   const { enviando, error, enviar } = useEnvio();
+  const motivoLimpio = motivo.trim();
+  const motivoError = motivoLimpio ? revisarTexto(motivo) ?? undefined : undefined;
   return (
-    <Modal titulo={`Rechazar la versión ${v.version}`} onCerrar={onCerrar}>
+    <Modal titulo={`Rechazar la versión ${v.version}`} onCerrar={onCerrar} confirmarDescarte={Boolean(motivoLimpio)}>
       <form onSubmit={async (e) => {
         e.preventDefault();
+        if (motivoLimpio.length < 3 || motivoError) return;
         const r = await enviar(() => api<{ mensaje: string }>('POST', `/reglas/versiones/${v.id}/rechazo`, { motivo }));
         if (r) onListo(r.mensaje);
       }}>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
-        <Campo etiqueta="Motivo"><textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} maxLength={500} required autoFocus /></Campo>
+        <Campo etiqueta="Motivo" ayuda={`Mínimo 3 caracteres (${motivoLimpio.length}/500).`} error={motivoError}>
+          <textarea value={motivo} onChange={(e) => setMotivo(e.target.value)} rows={2} maxLength={500} required autoFocus />
+        </Campo>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || motivo.trim().length < 3}>Rechazar</button>
+          <button className="boton" disabled={enviando || motivoLimpio.length < 3 || !!motivoError}>Rechazar</button>
         </div>
       </form>
     </Modal>
@@ -329,26 +391,29 @@ function AgregarObservado({ onCerrar, onListo }: { onCerrar: () => void; onListo
   const [fuente, setFuente] = useState('Consulta RUC de SUNAT');
   const { enviando, error, enviar } = useEnvio();
   const condiciones = esquemaProveedorObservado.shape.condicion.options;
+  const rucOk = rucValido(ruc);
+  const rucError = ruc.length === 11 && !rucOk ? 'RUC no válido: revisa los 11 dígitos.' : undefined;
   return (
     <Modal titulo="Agregar proveedor observado" onCerrar={onCerrar}>
       <form onSubmit={async (e) => {
         e.preventDefault();
+        if (!rucOk) return;
         const r = await enviar(() => api<{ mensaje: string }>('POST', '/reglas/proveedores-observados', { ruc, condicion, fuente }));
         if (r) onListo(r.mensaje);
       }}>
         {error && <Aviso tipo="error">{error.message}</Aviso>}
-        <Campo etiqueta="RUC" error={error?.errorDe('ruc')}>
+        <Campo etiqueta="RUC" error={rucError ?? error?.errorDe('ruc')}>
           <input className="mono" inputMode="numeric" maxLength={11} value={ruc} onChange={(e) => setRuc(e.target.value.replace(/\D/g, ''))} required autoFocus />
         </Campo>
         <Campo etiqueta="Condición">
-          <select value={condicion} onChange={(e) => setCondicion(e.target.value)}>{condiciones.map((c) => <option key={c} value={c}>{c}</option>)}</select>
+          <select value={condicion} onChange={(e) => setCondicion(e.target.value)}>{condiciones.map((c) => <option key={c} value={c}>{etiquetaCondicion(c)}</option>)}</select>
         </Campo>
         <Campo etiqueta="Fuente" ayuda="Por ejemplo: Consulta RUC de SUNAT del 19/11/2026.">
           <input value={fuente} onChange={(e) => setFuente(e.target.value)} maxLength={120} required />
         </Campo>
         <div className="acciones-modal">
           <button type="button" className="boton boton-secundario" onClick={onCerrar}>Cancelar</button>
-          <button className="boton" disabled={enviando || ruc.length !== 11}><Icono nombre="check" tamano={16} /> Agregar</button>
+          <button className="boton" disabled={enviando || !rucOk}><Icono nombre="check" tamano={16} /> Agregar</button>
         </div>
       </form>
     </Modal>
