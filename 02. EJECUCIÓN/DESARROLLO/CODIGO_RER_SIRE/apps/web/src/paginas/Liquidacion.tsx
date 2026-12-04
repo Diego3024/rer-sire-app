@@ -56,7 +56,6 @@ export function Liquidacion() {
   const [error, setError] = useState<string | null>(null);
   const [empresa, setEmpresa] = useState<{ razonSocial: string; estado: string } | null>(null);
   const [manuales, setManuales] = useState<Record<string, string>>({});
-  const [sunat, setSunat] = useState<Record<string, string>>({});
   const [guardando, setGuardando] = useState(false);
   const base = `/empresas/${id}/periodos/${periodo}`;
 
@@ -65,7 +64,6 @@ export function Liquidacion() {
   const tomar = (l: Liquidacion) => {
     setDatos(l);
     setManuales(Object.fromEntries(MANUALES.map(([clave]) => [clave, l.manuales[clave] ? String(l.manuales[clave]) : ''])));
-    setSunat(Object.fromEntries(l.casillas.filter((c) => c.sunat !== null).map((c) => [c.codigo, String(c.sunat)])));
   };
 
   const cargar = useCallback(async () => {
@@ -100,11 +98,11 @@ export function Liquidacion() {
     try {
       const cuerpo = {
         manuales: Object.fromEntries(MANUALES.map(([clave]) => [clave, Number(manuales[clave] || 0)])),
-        sunat: Object.fromEntries(Object.entries(sunat).filter(([, v]) => v.trim() !== '').map(([k, v]) => [k, Number(v)])),
+        sunat: {},
       };
       const l = await api<Liquidacion>('PUT', `${base}/liquidacion`, cuerpo);
       tomar(l);
-      avisar({ tipo: l.criticas ? 'error' : 'exito', texto: l.criticas ? `Guardado. Hay ${l.criticas} ${l.criticas === 1 ? 'casilla' : 'casillas'} con más de S/ 1 de diferencia frente a SUNAT.` : 'Liquidación guardada.' });
+      avisar({ tipo: 'exito', texto: 'Datos de la declaración guardados.' });
     } catch (e) {
       avisar({ tipo: 'error', texto: e instanceof ErrorApi ? e.message : 'No se pudo guardar.' });
     } finally {
@@ -129,7 +127,7 @@ export function Liquidacion() {
             <Ayuda titulo="Cómo se calcula">
               <span>IGV: la casilla 101 es la base de ventas por 18 % y la 108 la base de compras por 18 %. 140 = 131 − 178 y 184 = 140 − 145.</span>
               <span>Renta RER: 301 son los ingresos netos del mes y 312 es el 1.5 %.</span>
-              <span>Escribe lo que muestra SUNAT en cada casilla: más de S/ 1 de diferencia es una <b>discrepancia crítica</b> y el contador no puede validar el mes hasta resolverla.</span>
+              <span>Usa estas casillas para contrastar directamente con la ventana del Formulario Virtual 621 en SUNAT antes de declarar.</span>
             </Ayuda>
           </p>
         </div>
@@ -164,10 +162,10 @@ export function Liquidacion() {
               <strong>S/ {soles(valor('304'))}</strong>
               <small>1.5 % de S/ {soles(valor('301'))}</small>
             </div>
-            <div className={`tarjeta ${datos.criticas ? 'liquidacion-critica' : ''}`}>
-              <span className="texto-suave">Comparación con SUNAT</span>
-              <strong>{datos.comparadas === 0 ? 'Sin comparar' : datos.criticas ? `${datos.criticas} ${datos.criticas === 1 ? 'discrepancia' : 'discrepancias'}` : 'Cuadra'}</strong>
-              <small>{datos.comparadas} {datos.comparadas === 1 ? 'casilla comparada' : 'casillas comparadas'}</small>
+            <div className="tarjeta">
+              <span className="texto-suave">Total a pagar (188 + 304)</span>
+              <strong>S/ {soles(datos.totalAPagar)}</strong>
+              <small>IGV + Renta RER del periodo</small>
             </div>
           </div>
 
@@ -198,24 +196,15 @@ export function Liquidacion() {
             <h2>Casillas del formulario</h2>
             <div className="tabla-contenedor">
               <table className="tabla tabla-compacta liquidacion-tabla">
-                <thead><tr><th>Casilla</th><th>Concepto</th><th className="num">Calculado (S/)</th><th className="num">SUNAT (S/)</th><th className="num">Diferencia</th></tr></thead>
+                <thead><tr><th>Casilla</th><th>Concepto</th><th className="num">Calculado (S/)</th></tr></thead>
                 {GRUPOS.map((g) => (
                   <tbody key={g}>
-                    <tr className="liquidacion-grupo"><td colSpan={5}>{g}</td></tr>
+                    <tr className="liquidacion-grupo"><td colSpan={3}>{g}</td></tr>
                     {datos.casillas.filter((c) => c.grupo === g).map((c) => (
-                      <tr key={c.codigo} className={c.critica ? 'liquidacion-fila-critica' : ''}>
+                      <tr key={c.codigo}>
                         <td className="mono" data-etiqueta="Casilla">{c.codigo}</td>
                         <td data-principal="true">{c.nombre}</td>
                         <td className="num" data-etiqueta="Calculado (S/)">{soles(c.valor)}</td>
-                        <td className="num" data-etiqueta="SUNAT (S/)">
-                          <input type="number" step="1" inputMode="numeric" aria-label={`Casilla ${c.codigo} según SUNAT`} className="liquidacion-sunat"
-                            value={sunat[c.codigo] ?? ''} disabled={!puedeEditar} onChange={(e) => setSunat((s) => ({ ...s, [c.codigo]: e.target.value }))} />
-                        </td>
-                        <td className="num" data-etiqueta="Diferencia">
-                          {c.diferencia === null ? '—' : c.critica
-                            ? <span className="texto-alerta">{soles(c.diferencia)} · crítica</span>
-                            : c.diferencia === 0 ? <span className="ok">Cuadra</span> : <span>{soles(c.diferencia)} · redondeo</span>}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -224,7 +213,7 @@ export function Liquidacion() {
             </div>
             {puedeEditar && (
               <div className="botones">
-                <button type="button" className="boton" disabled={guardando} onClick={guardar}>{guardando ? 'Guardando…' : 'Guardar y comparar'}</button>
+                <button type="button" className="boton" disabled={guardando} onClick={guardar}>{guardando ? 'Guardando…' : 'Guardar datos'}</button>
               </div>
             )}
             {datos.actualizadoEn && <p className="texto-suave">Último cambio: {fechaHora(datos.actualizadoEn)} por {datos.actualizadoPor}.</p>}
