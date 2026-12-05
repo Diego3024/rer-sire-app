@@ -6,14 +6,107 @@ import { Icono, type NombreIcono } from './iconos';
 import { StaggeredMenu } from './StaggeredMenu';
 import { Avatar, Modal } from './ui';
 
-function mesesRecientes(): string[] {
+const MESES_CORTOS = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Set', 'Oct', 'Nov', 'Dic'];
+
+function SelectorPeriodo({ periodo, onElegir }: { periodo: string; onElegir: (p: string) => void }) {
   const hoy = new Date();
-  const lista: string[] = [];
-  for (let i = 0; i < 13; i++) {
-    const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
-    lista.push(`${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}`);
-  }
-  return lista;
+  const anioActual = hoy.getFullYear();
+  const mesActual = hoy.getMonth() + 1;
+  const anioSel = Number(periodo.slice(0, 4)) || anioActual;
+  const mesSel = Number(periodo.slice(4, 6)) || mesActual;
+
+  const [abierto, setAbierto] = useState(false);
+  const [anioVista, setAnioVista] = useState(anioSel);
+  const contRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setAnioVista(anioSel);
+  }, [anioSel]);
+
+  useEffect(() => {
+    if (!abierto) return;
+    const clicAfuera = (e: MouseEvent) => {
+      if (contRef.current && !contRef.current.contains(e.target as Node)) setAbierto(false);
+    };
+    const tecla = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setAbierto(false);
+    };
+    document.addEventListener('mousedown', clicAfuera);
+    window.addEventListener('keydown', tecla);
+    return () => {
+      document.removeEventListener('mousedown', clicAfuera);
+      window.removeEventListener('keydown', tecla);
+    };
+  }, [abierto]);
+
+  const elegir = (anio: number, mes: number) => {
+    onElegir(`${anio}${String(mes).padStart(2, '0')}`);
+    setAbierto(false);
+  };
+
+  return (
+    <div className="selector-periodo" ref={contRef}>
+      <span className="selector-periodo-etiqueta">Periodo de trabajo</span>
+      <div className="selector-periodo-campo">
+        <button
+          type="button"
+          className="selector-periodo-btn"
+          aria-haspopup="dialog"
+          aria-expanded={abierto}
+          aria-label={`Periodo de trabajo: ${nombrePeriodo(periodo)}`}
+          onClick={() => {
+            setAnioVista(anioSel);
+            setAbierto((v) => !v);
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <rect x="3" y="4" width="18" height="18" rx="2" />
+            <line x1="16" y1="2" x2="16" y2="6" />
+            <line x1="8" y1="2" x2="8" y2="6" />
+            <line x1="3" y1="10" x2="21" y2="10" />
+          </svg>
+          <span>{nombrePeriodo(periodo)}</span>
+          <span className="selector-periodo-flecha" aria-hidden="true">▾</span>
+        </button>
+        {abierto && (
+          <div className="calendario-meses" role="dialog" aria-label="Elegir mes y año">
+            <div className="calendario-cabecera">
+              <button type="button" className="calendario-nav" aria-label="Año anterior" onClick={() => setAnioVista((a) => a - 1)}>
+                <Icono nombre="flechaIzquierda" tamano={15} />
+              </button>
+              <strong className="calendario-anio">{anioVista}</strong>
+              <button type="button" className="calendario-nav" aria-label="Año siguiente" onClick={() => setAnioVista((a) => a + 1)}>
+                <Icono nombre="flechaDerecha" tamano={15} />
+              </button>
+            </div>
+            <div className="calendario-rejilla">
+              {MESES_CORTOS.map((nombre, idx) => {
+                const mes = idx + 1;
+                const seleccionado = anioVista === anioSel && mes === mesSel;
+                const esHoy = anioVista === anioActual && mes === mesActual;
+                return (
+                  <button
+                    key={nombre}
+                    type="button"
+                    className={`calendario-mes${seleccionado ? ' activo' : ''}${esHoy ? ' hoy' : ''}`}
+                    aria-pressed={seleccionado}
+                    onClick={() => elegir(anioVista, mes)}
+                  >
+                    {nombre}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="calendario-pie">
+              <button type="button" className="calendario-hoy-btn" onClick={() => elegir(anioActual, mesActual)}>
+                Ir al mes actual ({MESES_CORTOS[mesActual - 1]} {anioActual})
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 type Tema = 'claro' | 'oscuro';
@@ -69,8 +162,6 @@ export function Marco() {
   const [confirmarSalida, setConfirmarSalida] = useState(false);
   const botonMenuRef = useRef<HTMLButtonElement>(null);
   const ubicacion = useLocation();
-  const meses = mesesRecientes();
-  if (!meses.includes(periodo)) meses.push(periodo);
 
   // OBS-18: mostrar el selector de periodo solo en las vistas donde filtra información.
   const usaPeriodo = ubicacion.pathname === '/empresas' || ubicacion.pathname.startsWith('/empresas/');
@@ -117,6 +208,7 @@ export function Marco() {
               ref={botonMenuRef}
               type="button"
               className="sm-toggle"
+              title={menuAbierto ? 'Cerrar menú' : 'Menú'}
               aria-expanded={menuAbierto}
               aria-controls="menu-principal"
               aria-label={menuAbierto ? 'Cerrar menú' : 'Abrir menú'}
@@ -127,20 +219,8 @@ export function Marco() {
                 <span />
                 <span />
               </span>
-              <span className="sm-toggle-texto">{menuAbierto ? 'Cerrar' : 'Menú'}</span>
             </button>
-            {usaPeriodo && (
-              <label className="selector-periodo">
-                <span>Periodo de trabajo</span>
-                <select value={periodo} aria-label="Periodo de trabajo" onChange={(e) => elegirPeriodo(e.target.value)}>
-                  {meses.map((m) => (
-                    <option key={m} value={m}>
-                      {nombrePeriodo(m)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            {usaPeriodo && <SelectorPeriodo periodo={periodo} onElegir={elegirPeriodo} />}
           </div>
           <div className="usuario-barra">
             <div className="usuario-info">

@@ -3,23 +3,36 @@
 .sm-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 6px 12px 6px 10px;
-  border: 1px solid var(--borde-fuerte);
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid #8cb2cf;
   border-radius: 8px;
-  background: var(--superficie);
-  color: var(--texto);
+  background: var(--primario-claro);
+  color: var(--primario-oscuro);
   font: inherit;
-  font-weight: 650;
   cursor: pointer;
-  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08);
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease;
 }
 
 .sm-toggle:hover {
-  background: var(--primario-claro);
-  border-color: var(--primario-borde);
-  color: var(--primario);
+  background: #d5e6f4;
+  border-color: var(--primario);
+  color: var(--primario-oscuro);
+  box-shadow: 0 2px 5px rgba(31, 95, 139, 0.16);
+}
+
+:root[data-tema="oscuro"] .sm-toggle {
+  border-color: #46749a;
+  color: #a8d5f7;
+}
+
+:root[data-tema="oscuro"] .sm-toggle:hover {
+  background: #234561;
+  border-color: var(--primario);
+  color: #d6ecff;
 }
 
 .sm-hamburguesa {

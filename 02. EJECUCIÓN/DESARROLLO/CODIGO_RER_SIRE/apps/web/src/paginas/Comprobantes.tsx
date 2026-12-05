@@ -881,7 +881,7 @@ export function ListaComprobantes({ modoTablaTributaria = false }: { modoTablaTr
       {datos && totalMes > 0 && conteo('POR_REVISAR') === 0 && estadoMes && ESTADOS_EDITABLES.includes(estadoMes) && (
         <Aviso tipo="info">
           Todos los comprobantes de {NOMBRE_REGISTRO[registro].toLowerCase()} ya tienen decisión.{' '}
-          <Link to={`/empresas/${id}/liquidacion`}>Ir a la liquidación del FV 621</Link>
+          <Link to={`/empresas/${id}/liquidacion`}>Ir a la declaración mensual (FV 621)</Link>
         </Aviso>
       )}
 

@@ -104,8 +104,26 @@ kbd { font-family: ui-monospace, Consolas, monospace; font-size: 0.78rem; border
 .barra-marca strong { display: block; font-size: 0.96rem; line-height: 1.15; }
 .barra-marca small { display: block; color: var(--suave); font-size: 0.76rem; }
 .selector-periodo { display: flex; align-items: center; gap: 10px; font-weight: 600; padding-left: 16px; border-left: 1px solid var(--borde); }
-.selector-periodo span { white-space: nowrap; }
-.selector-periodo select { font-weight: 600; min-width: 200px; }
+.selector-periodo-etiqueta { white-space: nowrap; }
+.selector-periodo-campo { position: relative; }
+.selector-periodo-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 195px; min-height: 38px; padding: 6px 12px; border: 1px solid #8cb2cf; border-radius: 6px; background: var(--primario-claro); color: var(--primario-oscuro); font: inherit; font-weight: 600; cursor: pointer; box-shadow: 0 1px 2px rgba(16, 24, 40, 0.08); transition: background-color 140ms ease, border-color 140ms ease, box-shadow 140ms ease; }
+.selector-periodo-btn:hover { background: #d5e6f4; border-color: var(--primario); box-shadow: 0 2px 5px rgba(31, 95, 139, 0.16); }
+.selector-periodo-flecha { margin-left: auto; font-size: 0.8rem; opacity: 0.8; }
+.calendario-meses { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 264px; padding: 12px; border-radius: 10px; background: var(--superficie); border: 1px solid var(--borde-fuerte); box-shadow: var(--sombra-alta); }
+.calendario-cabecera { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.calendario-anio { font-size: 1rem; font-variant-numeric: tabular-nums; color: var(--texto); }
+.calendario-nav { display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px; border-radius: 6px; border: 1px solid var(--borde-fuerte); background: var(--superficie-2); color: var(--texto); cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.calendario-nav:hover { background: var(--primario-claro); border-color: var(--primario); color: var(--primario-oscuro); }
+.calendario-rejilla { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.calendario-mes { height: 34px; border-radius: 6px; border: 1px solid var(--borde); background: var(--superficie-2); color: var(--texto); font: inherit; font-size: 0.85rem; font-weight: 600; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease, color 120ms ease; }
+.calendario-mes:hover { background: var(--primario-claro); border-color: var(--primario); color: var(--primario-oscuro); }
+.calendario-mes.hoy { border-color: var(--primario); color: var(--primario); }
+.calendario-mes.activo { background: var(--primario); border-color: var(--primario); color: var(--sobre-primario); }
+.calendario-pie { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--linea); display: flex; justify-content: center; }
+.calendario-hoy-btn { width: 100%; height: 30px; border-radius: 6px; border: 1px solid #8cb2cf; background: var(--primario-claro); color: var(--primario-oscuro); font: inherit; font-size: 0.8rem; font-weight: 600; cursor: pointer; }
+.calendario-hoy-btn:hover { background: #d5e6f4; border-color: var(--primario); }
+:root[data-tema="oscuro"] .selector-periodo-btn, :root[data-tema="oscuro"] .calendario-hoy-btn { border-color: #46749a; color: #a8d5f7; }
+:root[data-tema="oscuro"] .selector-periodo-btn:hover, :root[data-tema="oscuro"] .calendario-hoy-btn:hover { background: #234561; border-color: var(--primario); color: #d6ecff; }
 .usuario-barra { display: flex; align-items: center; gap: 20px; text-align: right; }
 .usuario-info { display: flex; align-items: center; gap: 10px; padding-right: 18px; border-right: 1px solid var(--borde); }
 .usuario-barra strong { display: block; }

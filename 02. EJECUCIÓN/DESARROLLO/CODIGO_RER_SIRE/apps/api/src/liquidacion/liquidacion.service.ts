@@ -47,6 +47,7 @@ export class LiquidacionService {
         totalAPagar: calculo.resultado.totalAPagar,
         prorrata: calculo.prorrata,
         manuales: calculo.guardado.manuales,
+        arrastradoDe: calculo.arrastradoDe,
         comparadas: calculo.comparacion.length,
         criticas: calculo.criticas,
         alertas: calculo.alertas,

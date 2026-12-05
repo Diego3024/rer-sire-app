@@ -9,6 +9,7 @@ function mesesAtras(anioMes: string, n: number): string {
 }
 
 export interface DatosGuardados {
+  existe: boolean;
   manuales: DatosManualesLiquidacion;
   sunat: Record<string, number>;
   actualizadoPor: string | null;
@@ -24,17 +25,29 @@ export async function leerGuardado(db: PoolClient, periodoId: string): Promise<D
        FROM liquidacion l LEFT JOIN usuario u ON u.id = l.actualizado_por WHERE l.periodo_id = $1`,
     [periodoId],
   );
-  if (!rows[0]) return { manuales: { ...MANUALES_VACIOS }, sunat: {}, actualizadoPor: null, actualizadoEn: null };
+  if (!rows[0]) return { existe: false, manuales: { ...MANUALES_VACIOS }, sunat: {}, actualizadoPor: null, actualizadoEn: null };
   const { sunat, actualizadoPor, actualizadoEn, ...manuales } = rows[0];
-  return { manuales, sunat: sunat ?? {}, actualizadoPor, actualizadoEn };
+  return { existe: true, manuales, sunat: sunat ?? {}, actualizadoPor, actualizadoEn };
 }
 
 /**
  * Suma los comprobantes del mes para el FV 621. Cuentan las compras y ventas «Contabilizadas»; las excluidas y las
  * que siguen «Por revisar» no entran. Las notas de crédito ya están en negativo; las que modifican un comprobante
  * de un mes anterior van a las casillas 102 y 103.
+ * Si el mes aún no tiene valores manuales guardados, arrastra automáticamente desde el mes anterior el saldo a favor
+ * (145), percepciones no aplicadas (168) y retenciones no aplicadas (176), encadenando desde el primer mes registrado.
  */
-export async function calcularDelMes(db: PoolClient, clienteId: string, periodoId: string, anioMes: string) {
+export async function calcularDelMes(db: PoolClient, clienteId: string, periodoId: string, anioMes: string, profundidad = 0): Promise<{
+  entrada: EntradaLiquidacion;
+  prorrata: number | null;
+  resultado: ReturnType<typeof calcularLiquidacion>;
+  comparacion: ReturnType<typeof compararConSunat>;
+  criticas: number;
+  alertas: string[];
+  conteo: { compras: number; ventas: number; comprasPorRevisar: number; ventasPorRevisar: number };
+  guardado: DatosGuardados;
+  arrastradoDe: string | null;
+}> {
   const ventas = await db.query(
     `WITH v AS (
        SELECT c.*, (c.total < 0 AND c.doc_modificado ->> 'fecha' ~ '^\\d{4}-\\d{2}-\\d{2}$'
@@ -95,6 +108,27 @@ export async function calcularDelMes(db: PoolClient, clienteId: string, periodoI
   }
 
   const guardado = await leerGuardado(db, periodoId);
+  let arrastradoDe: string | null = null;
+  if (!guardado.existe && profundidad < 24) {
+    const mesPrevio = mesesAtras(anioMes, 1);
+    const { rows: prevRows } = await db.query<{ id: string }>(
+      'SELECT id FROM periodo WHERE cliente_id = $1 AND anio_mes = $2',
+      [clienteId, mesPrevio],
+    );
+    if (prevRows[0]) {
+      const prev = await calcularDelMes(db, clienteId, prevRows[0].id, mesPrevio, profundidad + 1);
+      const { saldoFavorSiguiente, percepcionesSiguiente, retencionesSiguiente } = prev.resultado;
+      if (saldoFavorSiguiente > 0 || percepcionesSiguiente > 0 || retencionesSiguiente > 0) {
+        guardado.manuales = {
+          ...guardado.manuales,
+          saldoFavorAnterior: saldoFavorSiguiente,
+          percepcionesAnteriores: percepcionesSiguiente,
+          retencionesAnteriores: retencionesSiguiente,
+        };
+        arrastradoDe = mesPrevio;
+      }
+    }
+  }
   const entrada: EntradaLiquidacion = { ventas: v, compras: c, prorrata, manuales: guardado.manuales };
   const resultado = calcularLiquidacion(entrada);
   const comparacion = compararConSunat(resultado.casillas, guardado.sunat);
@@ -114,5 +148,6 @@ export async function calcularDelMes(db: PoolClient, clienteId: string, periodoI
     alertas,
     conteo: { compras: cantCompras, ventas: cantVentas, comprasPorRevisar: porRevisar.COMPRA ?? 0, ventasPorRevisar: porRevisar.VENTA ?? 0 },
     guardado,
+    arrastradoDe,
   };
 }

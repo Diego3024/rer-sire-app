@@ -26,6 +26,7 @@ interface Liquidacion {
   totalAPagar: number;
   prorrata: number | null;
   manuales: DatosManualesLiquidacion;
+  arrastradoDe?: string | null;
   comparadas: number;
   criticas: number;
   alertas: string[];
@@ -181,6 +182,11 @@ export function Liquidacion() {
           <section className="tarjeta">
             <h2>Datos que no vienen de SIRE</h2>
             <p className="texto-suave">Saldo a favor, percepciones, retenciones y pagos que el contador toma de la declaración anterior o de SUNAT.</p>
+            {datos.arrastradoDe && (
+              <p className="texto-suave" style={{ color: 'var(--primario-oscuro)', fontWeight: 500, marginTop: -2 }}>
+                Saldos anteriores (145, 168, 176) calculados automáticamente desde {nombrePeriodo(datos.arrastradoDe)}. Puedes ajustarlos y guardar si corresponde.
+              </p>
+            )}
             <div className="liquidacion-manuales">
               {MANUALES.map(([clave, codigo, nombre]) => (
                 <label key={clave} className="campo">

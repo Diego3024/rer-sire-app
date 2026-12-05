@@ -100,6 +100,8 @@ export const CASILLAS_FV621: CasillaFv621[] = [
 export interface ResultadoLiquidacion {
   casillas: Record<string, number>;
   saldoFavorSiguiente: number;
+  percepcionesSiguiente: number;
+  retencionesSiguiente: number;
   totalAPagar: number;
   alertas: string[];
 }
@@ -154,6 +156,12 @@ export function calcularLiquidacion(e: EntradaLiquidacion): ResultadoLiquidacion
   const c176 = r(m.retencionesAnteriores);
   const c185 = r(m.pagosPrevios);
   const c187 = r(m.intereses);
+  const totalPerc = c171 + c168;
+  const percAplicadas = Math.min(c184, totalPerc);
+  const percepcionesSiguiente = Math.max(0, totalPerc - percAplicadas);
+  const totalRet = c179 + c176;
+  const retAplicadas = Math.min(Math.max(0, c184 - percAplicadas), totalRet);
+  const retencionesSiguiente = Math.max(0, totalRet - retAplicadas);
   const c188 = Math.max(0, c184 - (c171 + c168 + c179 + c176 + c185) + c187);
 
   const c301 = r(e.ventas.baseGravada - e.ventas.ncAnterioresBase + e.ventas.noGravadas + e.ventas.exportacion);
@@ -172,6 +180,8 @@ export function calcularLiquidacion(e: EntradaLiquidacion): ResultadoLiquidacion
       301: c301, 312: c312, 304: c304,
     },
     saldoFavorSiguiente,
+    percepcionesSiguiente,
+    retencionesSiguiente,
     totalAPagar: c188 + c304,
     alertas,
   };
