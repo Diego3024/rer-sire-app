@@ -1,5 +1,5 @@
 import { Body, Controller, Delete, Get, Param, Post } from '@nestjs/common';
-import { anioMes, esquemaDecision, esquemaEliminacion, esquemaProveedorObservado, esquemaVersionRegla } from '@rer/compartido';
+import { anioMes, esquemaDecision, esquemaEliminacion, esquemaMotivo, esquemaProveedorObservado, esquemaVersionRegla } from '@rer/compartido';
 import { z } from 'zod';
 import type { Contexto } from '../comun/db.service';
 import { Ctx, Origen, OrigenPeticion, RequierePermiso, Usuario, UsuarioActual } from '../comun/peticion';
@@ -11,7 +11,7 @@ import { RevisionService } from './revision.service';
 const mes = new Valida(anioMes);
 const ruc = new Valida(z.string().regex(/^\d{11}$/, 'El RUC tiene 11 dígitos'));
 const codigo = new Valida(z.string().regex(/^[A-Z0-9_]{2,20}$/, 'Código de regla no válido'));
-const conMotivo = z.object({ motivo: z.string().trim().min(3, 'Escribe el motivo').max(500) });
+const conMotivo = esquemaMotivo;
 
 /** A14 · Revisión de comprobantes del mes: decisiones individuales y masivas, eliminación y reglas. */
 @Controller('empresas/:clienteId/periodos/:anioMes')

@@ -78,8 +78,15 @@ export const esquemaCrearEmpresa = z.object({
 export const esquemaEditarEmpresa = z
   .object({ razonSocial: textoLegible(LIMITES.razonSocial).optional(), domicilioFiscal: textoLegibleOpcional(LIMITES.domicilioFiscal).optional() })
   .refine((v) => v.razonSocial !== undefined || v.domicilioFiscal !== undefined, 'No hay cambios');
+function fechaIsoValida(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [anio, mes, dia] = v.split('-').map(Number);
+  const d = new Date(Date.UTC(anio, mes - 1, dia));
+  return d.getUTCFullYear() === anio && d.getUTCMonth() === mes - 1 && d.getUTCDate() === dia;
+}
+
 export const esquemaBaja = z.object({
-  fechaBaja: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Fecha no válida'),
+  fechaBaja: z.string().refine(fechaIsoValida, 'Fecha no válida'),
   motivo,
 });
 export const esquemaMotivo = z.object({ motivo });
