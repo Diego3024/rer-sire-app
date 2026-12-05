@@ -221,7 +221,6 @@ export function Usuarios() {
             totalPaginas={totalPaginas}
             totalFilas={filtrados.length}
             porPagina={porPagina}
-            opciones={[10, 20, 25]}
             onCambiarPagina={setPagina}
             onCambiarPorPagina={setPorPagina}
           />

@@ -1041,7 +1041,6 @@ export function ListaComprobantes({ modoTablaTributaria = false }: { modoTablaTr
             totalPaginas={paginas}
             totalFilas={datos.totalFilas}
             porPagina={porPagina}
-            opciones={[10, 20, 25]}
             onCambiarPagina={setPagina}
             onCambiarPorPagina={setPorPagina}
           />

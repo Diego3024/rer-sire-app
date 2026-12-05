@@ -190,13 +190,28 @@ function rangoPaginas(actual: number, total: number): Array<number | '…'> {
   return res;
 }
 
+const ESCALA_FILAS = [10, 25, 50, 100, 200];
+
+/** Calcula opciones de filas por página según el tamaño real de la lista (hasta `maximo`). */
+function opcionesSegunTotal(totalFilas: number, porPagina: number, maximo = 200): number[] {
+  const escala = ESCALA_FILAS.filter((n) => n <= maximo);
+  const lista: number[] = [];
+  for (let i = 0; i < escala.length; i++) {
+    const n = escala[i];
+    if (i === 0 || escala[i - 1] < totalFilas) lista.push(n);
+  }
+  if (!lista.includes(porPagina)) lista.push(porPagina);
+  return lista.sort((a, b) => a - b);
+}
+
 /** Paginación estilo Untitled UI: ← Anterior | 1 2 3 … N | Filas | Siguiente → */
 export function PaginacionTabla({
   pagina,
   totalPaginas,
   totalFilas,
   porPagina,
-  opciones = [10, 20, 25],
+  opciones,
+  maxPorPagina = 200,
   onCambiarPagina,
   onCambiarPorPagina,
   etiquetaFilas = 'Filas',
@@ -206,6 +221,7 @@ export function PaginacionTabla({
   totalFilas: number;
   porPagina: number;
   opciones?: number[];
+  maxPorPagina?: number;
   onCambiarPagina: (p: number) => void;
   onCambiarPorPagina: (n: number) => void;
   etiquetaFilas?: string;
@@ -213,6 +229,7 @@ export function PaginacionTabla({
   const paginas = rangoPaginas(pagina, totalPaginas);
   const inicio = totalFilas === 0 ? 0 : (pagina - 1) * porPagina + 1;
   const fin = Math.min(pagina * porPagina, totalFilas);
+  const opcionesVisibles = opciones ?? opcionesSegunTotal(totalFilas, porPagina, maxPorPagina);
   return (
     <nav className="uui-paginacion" aria-label="Paginación de tabla">
       <button
@@ -254,7 +271,7 @@ export function PaginacionTabla({
               onCambiarPagina(1);
             }}
           >
-            {opciones.map((n) => <option key={n} value={n}>{n}</option>)}
+            {opcionesVisibles.map((n) => <option key={n} value={n}>{n}</option>)}
           </select>
         </label>
       </div>

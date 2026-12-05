@@ -188,7 +188,6 @@ export function Bitacora() {
             totalPaginas={totalPaginas}
             totalFilas={filtrada.length}
             porPagina={porPagina}
-            opciones={[10, 20, 25]}
             onCambiarPagina={setPagina}
             onCambiarPorPagina={setPorPagina}
           />

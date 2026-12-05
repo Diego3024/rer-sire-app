@@ -460,7 +460,6 @@ export function Empresas() {
               totalPaginas={totalPaginas}
               totalFilas={visibles}
               porPagina={porPagina}
-              opciones={[10, 20, 25]}
               onCambiarPagina={setPagina}
               onCambiarPorPagina={setPorPagina}
             />
